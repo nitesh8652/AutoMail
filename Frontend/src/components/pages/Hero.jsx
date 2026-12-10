@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AlertTriangle, ChevronRight, Database, LockKeyhole, Upload } from 'lucide-react'
-import { extractDcAdvisorsFromFile, extractHousingFromFile, extractNbfcFromFile, extractRealEstateFromFile, extractWarehouseFromFile, listSheetNames, readIntelligenceFiles } from '../../config/Xlsx'
+import { DEFAULT_CUSTOM_SUBJECT, extractCustomFromFile, extractDcAdvisorsFromFile, extractHousingFromFile, extractNbfcFromFile, extractRealEstateFromFile, extractWarehouseFromFile, listSheetNames, readIntelligenceFiles } from '../../config/Xlsx'
 import { uploadIntelligenceData } from '../../config/api'
 import { LAST_SCAN_STORAGE_KEY, safeSetItem } from '../../config/storage'
 import { MODES, useMode } from '../../config/mode'
 import NbfcFollowUp from '../NbfcFollowUp'
 import WarehouseFollowUps from '../WarehouseFollowUps'
 import SheetGuide from '../SheetGuide'
+import CustomTemplateComposer from '../CustomTemplateComposer'
 import { MiLoaderOverlay } from '../MiLoader'
 
 const INTELLIGENCE_FILES = [
@@ -44,6 +45,18 @@ const FileSlot = ({ label, hint, file, onSelect }) => {
   )
 }
 
+// The Custom template's subject and body, kept on this browser until changed.
+const CUSTOM_SUBJECT_KEY = 'customTemplateSubject'
+const CUSTOM_BODY_KEY = 'customTemplateBody'
+const readSavedText = (key, fallback = '') => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key))
+    return typeof saved === 'string' ? saved : fallback
+  } catch {
+    return fallback
+  }
+}
+
 const Hero = () => {
   const inputRef = useRef(null)
   const navigate = useNavigate()
@@ -61,7 +74,19 @@ const Hero = () => {
   const [intelFiles, setIntelFiles] = useState({ contacts: null, values: null })
   const isIntelligence = mode === 'intelligence'
   const { label: modeLabel, Icon: ModeIcon, sheets: modeSheets, mailbox: modeMailbox } = MODES.find(({ key }) => key === mode)
-  const ready = isIntelligence ? Boolean(intelFiles.contacts && intelFiles.values) : Boolean(file)
+  const isCustom = mode === 'custom'
+  const [customSubject, setCustomSubject] = useState(() => readSavedText(CUSTOM_SUBJECT_KEY, DEFAULT_CUSTOM_SUBJECT))
+  const [customBody, setCustomBody] = useState(() => readSavedText(CUSTOM_BODY_KEY))
+  const customBodyMissing = isCustom && !customBody.trim()
+  const ready = isIntelligence ? Boolean(intelFiles.contacts && intelFiles.values) : Boolean(file) && !customBodyMissing
+  const changeCustomSubject = (value) => {
+    setCustomSubject(value)
+    safeSetItem(CUSTOM_SUBJECT_KEY, value)
+  }
+  const changeCustomBody = (value) => {
+    setCustomBody(value)
+    safeSetItem(CUSTOM_BODY_KEY, value)
+  }
 
   const selectFile = (selectedFile) => {
     if (!selectedFile) return
@@ -99,8 +124,9 @@ const Hero = () => {
         navigate('/intelligence')
         return
       }
-      const extract = { realEstate: extractRealEstateFromFile, nbfc: extractNbfcFromFile, housing: extractHousingFromFile, dcAdvisors: extractDcAdvisorsFromFile, warehouse: extractWarehouseFromFile }[mode]
-      const projects = await extract(file, { validateEmail, sheetName })
+      const extract = { realEstate: extractRealEstateFromFile, nbfc: extractNbfcFromFile, housing: extractHousingFromFile, dcAdvisors: extractDcAdvisorsFromFile, warehouse: extractWarehouseFromFile, custom: extractCustomFromFile }[mode]
+      const template = isCustom ? { subject: customSubject, body: customBody } : undefined
+      const projects = await extract(file, { validateEmail, sheetName, template })
       if (projects.length === 0) {
         throw new Error(`No rows with a company name and a valid email were found in ${sheetName ? `sheet "${sheetName}"` : 'the file'}.`)
       }
@@ -228,6 +254,15 @@ const Hero = () => {
         )}
         <SheetGuide sheets={modeSheets} mailbox={modeMailbox} />
 
+        {isCustom && (
+          <CustomTemplateComposer
+            subject={customSubject}
+            body={customBody}
+            onSubjectChange={changeCustomSubject}
+            onBodyChange={changeCustomBody}
+          />
+        )}
+
         <label className="mt-[18px] flex cursor-pointer items-center gap-2.5 text-[13px] text-[#476072]">
           <input
             type="checkbox"
@@ -239,7 +274,7 @@ const Hero = () => {
         </label>
 
         <button className="mt-[14px] flex h-[52px] w-full items-center justify-center gap-2.5 rounded-xl border-0 bg-[#1070BA] font-bold text-white shadow-[0_10px_22px_rgba(16,112,186,0.22)] transition hover:-translate-y-px hover:bg-[#0c609f] disabled:cursor-not-allowed disabled:bg-[#e9eff3] disabled:text-[#94a5b2] disabled:shadow-none disabled:hover:translate-y-0" type="button" disabled={!ready || loading} onClick={handleContinue}>
-          {loading ? (isIntelligence ? `Saving files…${uploadProgress ? ` ${uploadProgress.done}/${uploadProgress.total}` : ''}` : 'Reading file…') : isIntelligence ? 'Continue with files' : 'Continue with file'}
+          {loading ? (isIntelligence ? `Saving files…${uploadProgress ? ` ${uploadProgress.done}/${uploadProgress.total}` : ''}` : 'Reading file…') : isIntelligence ? 'Continue with files' : file && customBodyMissing ? 'Write the email body first' : 'Continue with file'}
           <ChevronRight className="w-[18px]" aria-hidden="true" />
         </button>
 

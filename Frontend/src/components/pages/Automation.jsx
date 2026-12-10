@@ -150,7 +150,7 @@ const cleanEmailText = (text, keepBold = false) => {
 const looksLikeGreeting = (line) => /^(dear|hi|hello|greetings|respected|good\s+(morning|afternoon|evening))\b/i.test(line)
 
 // Modes whose templates mark bold with **...**; the server turns it into an HTML email.
-const BOLD_MODES = ['dcAdvisors', 'dcAdvisorsFollowUp']
+const BOLD_MODES = ['dcAdvisors', 'dcAdvisorsFollowUp', 'custom']
 
 const parseGeneratedEmail = (text, keepBold = false) => {
   const trimmed = cleanEmailText(String(text ?? ''), keepBold)

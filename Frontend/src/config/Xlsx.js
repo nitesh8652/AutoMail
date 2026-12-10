@@ -51,6 +51,8 @@ const NBFC_HEADER_PATTERNS = {
   companyName: /^(company\s*)?name$/i,
   contactName: /^(contact|director|person|first\s*name)/i,
   website: /^(company\s*)?(website|web\s*site|web|link|url|site)s?$/i,
+  // Optional per-row subject (Custom template).
+  subject: /^(email\s*)?subject(\s*line)?$/i,
 }
 
 const NBFC_DESCRIPTION_INSTRUCTION =
@@ -129,10 +131,11 @@ const extractCompanyEmailsFromFile = (file, { validateEmail = true, sheetName: o
 
             const contactNames = headerMap.contactName ? splitLines(row[headerMap.contactName]) : []
             const website = headerMap.website ? String(row[headerMap.website] ?? '').trim() : ''
+            const subject = headerMap.subject ? String(row[headerMap.subject] ?? '').trim() : ''
 
             emails.forEach((email, index) => {
               if (validateEmail && !EMAIL_PATTERN.test(email)) return
-              records.push(toRecord({ email, companyName, contactName: contactNames[index] ?? '', website }))
+              records.push(toRecord({ email, companyName, contactName: contactNames[index] ?? '', website, subject }))
             })
           })
         })
@@ -220,6 +223,39 @@ export const extractHousingFromFile = (file, options) =>
     mode: 'housing',
     email,
     companyName,
+    // Reused by the Automation card header and Status logs.
+    projectName: companyName,
+    directorName: '',
+  }))
+
+// ---------- Custom template (the user writes the subject and body; sent from the main mailbox) ----------
+
+export const CUSTOM_COMPANY_PLACEHOLDER = '[Company Name]'
+export const DEFAULT_CUSTOM_SUBJECT = `Funding options for ${CUSTOM_COMPANY_PLACEHOLDER}`
+
+// "[Company Name]" (any case/spacing) -> the row's company name.
+const fillCompanyName = (text, companyName) =>
+  String(text ?? '').replace(/\[\s*company\s*name\s*\]/gi, () => companyName)
+
+// Subject: the row's Subject cell when filled, otherwise the typed subject (default "Funding options for [Company Name]").
+// Body: exactly as typed; **...** is sent as real bold (the server turns it into HTML).
+export const buildCustomText = ({ companyName, sheetSubject, customSubject, customBody }) => {
+  const subject = (String(sheetSubject ?? '').trim() || fillCompanyName(customSubject?.trim() || DEFAULT_CUSTOM_SUBJECT, companyName))
+    .replace(/\s+/g, ' ')
+    .trim()
+  return `Subject: ${subject}\n\n${fillCompanyName(customBody, companyName).trim()}`
+}
+
+// `template` ({ subject, body }) is what the user typed on the upload page; it is kept on every record
+// so "regenerate" on the review page rebuilds the same email.
+export const extractCustomFromFile = (file, { template = {}, ...options } = {}) =>
+  extractCompanyEmailsFromFile(file, options, ({ email, companyName, subject }) => ({
+    mode: 'custom',
+    email,
+    companyName,
+    sheetSubject: subject,
+    customSubject: template.subject ?? '',
+    customBody: template.body ?? '',
     // Reused by the Automation card header and Status logs.
     projectName: companyName,
     directorName: '',

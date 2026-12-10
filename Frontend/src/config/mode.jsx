@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState } from 'react'
-import { BrainCircuit, Building, Building2, Landmark, Server, Warehouse } from 'lucide-react'
+import { BrainCircuit, Building, Building2, Landmark, PenLine, Server, Warehouse } from 'lucide-react'
 import { safeSetItem } from './storage'
 
 // `sheets` lists the Excel columns each upload needs (shown on the upload card);
@@ -45,6 +45,14 @@ export const MODES = [
     Icon: Warehouse,
     mailbox: 'warehouse',
     sheets: [{ required: ['Company Name', 'Director Name', 'Email id'] }],
+  },
+  {
+    key: 'custom',
+    label: 'Custom',
+    hint: 'Write your own subject & email, sent to every row',
+    Icon: PenLine,
+    mailbox: 'main',
+    sheets: [{ required: ['Company Name', 'Email'], optional: ['Subject'] }],
   },
   {
     key: 'intelligence',

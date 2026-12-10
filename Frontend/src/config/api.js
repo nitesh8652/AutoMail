@@ -1,6 +1,7 @@
 import {
   buildDcAdvisorsFollowUpText,
   buildDcAdvisorsText,
+  buildCustomText,
   buildHousingFinanceText,
   buildIntelligenceEmail,
   buildIntelligenceFollowUpText,
@@ -93,6 +94,8 @@ const generateTemplatedEmail = async (record) => {
   if (record.mode === 'housing') return buildHousingFinanceText(record.companyName)
   // DC Advisors: fixed template; subject from company_name, greeting "Dear Sir/Madam".
   if (record.mode === 'dcAdvisors') return buildDcAdvisorsText(record)
+  // Custom: the subject and body the user typed, with [Company Name] filled in per row.
+  if (record.mode === 'custom') return buildCustomText(record)
   // Warehouse: fixed template; subject from Company Name, greeting from Director Name.
   if (record.mode === 'warehouse') return buildWarehouseText(record)
   const output = await generateEmailContent(record.prompt)
