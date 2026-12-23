@@ -2,10 +2,9 @@ const express = require('express')
 const { findRepliesFrom, findLastSentTo } = require('./followupThreads')
 
 // Every Warehouse email sent from the app gets automatic follow-ups: one every 10 days, 4 in total,
-// as replies in the same Gmail thread with Himanshu in CC. They stop early if the recipient replies.
+// as replies in the same Gmail thread. They stop early if the recipient replies.
 const FOLLOW_UP_INTERVAL_DAYS = 10
 const MAX_FOLLOW_UPS = 4
-const FOLLOW_UP_CC = process.env.WAREHOUSE_FOLLOW_UP_CC || 'himanshu@expressrupya.co.in'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const CHECK_EVERY_MS = 15 * 60 * 1000
@@ -127,7 +126,6 @@ const createWarehouseFollowUps = (deps) => {
         const info = await mailbox.transporter.sendMail({
           from: { name: mailbox.name, address: mailbox.user },
           to: row.to_email,
-          cc: FOLLOW_UP_CC,
           subject,
           text,
           ...(replyTo && { inReplyTo: replyTo, references }),
@@ -236,7 +234,6 @@ const createWarehouseFollowUps = (deps) => {
       res.json({
         maxFollowUps: MAX_FOLLOW_UPS,
         intervalDays: FOLLOW_UP_INTERVAL_DAYS,
-        cc: FOLLOW_UP_CC,
         followUps: rows.map((row) => ({
           id: row.id,
           email: row.to_email,
@@ -273,4 +270,4 @@ const createWarehouseFollowUps = (deps) => {
   return { schedule, start, router }
 }
 
-module.exports = { createWarehouseFollowUps, WAREHOUSE_CC: FOLLOW_UP_CC }
+module.exports = { createWarehouseFollowUps }

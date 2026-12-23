@@ -192,7 +192,7 @@ export const clearEmailHistory = () =>
 export const fetchSenders = async () =>
   (await requestJson('/api/senders', undefined, 'Failed to load the sending addresses.')).senders
 
-// Automatic Warehouse follow-ups: { followUps, maxFollowUps, intervalDays, cc }.
+// Automatic Warehouse follow-ups: { followUps, maxFollowUps, intervalDays }.
 export const fetchWarehouseFollowUps = () =>
   requestJson('/api/warehouse-followups', undefined, 'Failed to load the warehouse follow-ups.')
 

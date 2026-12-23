@@ -5,7 +5,7 @@ const cors = require('cors');
 const nodemailer = require('nodemailer');
 const intelRoutes = require('./routes/intel');
 const { findLastSentTo } = require('./followupThreads');
-const { createWarehouseFollowUps, WAREHOUSE_CC } = require('./warehouseFollowUps');
+const { createWarehouseFollowUps } = require('./warehouseFollowUps');
 const { fetchWebsite } = require('./linkContent');
 const pool = require('./db');
 const { PORT } = require('./config');
@@ -495,7 +495,7 @@ app.post('/api/generate-real-estate-email', async (req, res) => {
   }
 })
 
-// Automatic Warehouse follow-ups (every 10 days, 4 times, CC Himanshu) — see warehouseFollowUps.js.
+// Automatic Warehouse follow-ups (every 10 days, 4 times) — see warehouseFollowUps.js.
 const warehouseFollowUps = createWarehouseFollowUps({
   pool,
   mailboxFor,
@@ -606,8 +606,6 @@ app.post('/api/send-email', async (req, res) => {
       const info = await mailbox.transporter.sendMail({
         from: { name: mailbox.name, address: mailbox.user },
         to,
-        // Warehouse emails copy Himanshu (the follow-ups do too).
-        ...(meta.type === 'warehouse' && { cc: WAREHOUSE_CC }),
         subject: subject || 'Regarding your project',
         ...withBold(text),
         inReplyTo,
