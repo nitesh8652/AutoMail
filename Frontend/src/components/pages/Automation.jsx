@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { Check, CheckCircle2, ChevronDown, Copy, MailPlus, MessageCircle, RefreshCw, Reply, Send, SkipForward, TriangleAlert, UserRoundMinusIcon, XCircle } from 'lucide-react'
-import { generateEmailForRecord, logIntelligenceEmail, sendEmail } from '../../config/api'
+import { fetchSenderAccounts, generateEmailForRecord, logIntelligenceEmail, sendEmail } from '../../config/api'
 import { safeSetItem } from '../../config/storage'
+import { mailboxForMode } from '../../config/mode'
 import Loader from '../Loader'
+import SenderPicker from '../SenderPicker'
 
 const SEND_DELAY_MS = 3000
 const DELAY_TICK_MS = 100
@@ -189,6 +191,11 @@ const recordIntelligenceSend = (project, { subject, body }, status, errorMessage
 // Follow-ups with no earlier email to reply to wait for "Send as new" or "Skip".
 const needsThreadChoice = (project) => Boolean(project.threadMissing) && !project.threadChoice
 
+const threadAccount = (project, accounts) => {
+  const from = project.thread?.from?.toLowerCase()
+  return from ? accounts.find(({ address }) => address.toLowerCase() === from) : undefined
+}
+
 const formatSentDate = (value) => {
   const date = new Date(value)
   return Number.isNaN(date.getTime())
@@ -205,6 +212,7 @@ const ThreadInfo = ({ project, onToggle }) => {
         <span className="min-w-0 truncate">
           Reply to: <strong>{project.thread.subject || '(no subject)'}</strong>
           {sentDate && ` · ${sentDate}`}
+          {project.thread.from && ` · from ${project.thread.from}`}
         </span>
       </div>
     )
@@ -349,6 +357,8 @@ const Automation = () => {
   const [showCancelled, setShowCancelled] = useState(false)
   const [emailsOpen, setEmailsOpen] = useState(true)
   const [cancelSummary, setCancelSummary] = useState({ sent: 0, total: 0 })
+  // The "Send from" dialog: null when closed, otherwise { count, loading, accounts, selectedKey, error }.
+  const [picker, setPicker] = useState(null)
   const cancelRef = useRef(false)
 
   // Uses one absolute-deadline setTimeout for the real delay so it still fires on
@@ -433,11 +443,48 @@ const Automation = () => {
 
   const pendingChoices = projects.filter(needsThreadChoice).length
 
-  const handleSendAll = async () => {
-    const targets = projects
+  const getTargets = () =>
+    projects
       .map((project, index) => ({ project, index }))
       .filter(({ project }) => project.selected !== false && project.generatedEmail && !project.generationError)
 
+  // Warehouse always goes out from Debt Desk; everything else asks which account to send from first.
+  const handleSendClick = async () => {
+    const targets = getTargets()
+    if (targets.length === 0 || sending || picker || pendingChoices > 0) return
+    if (targets.every(({ project }) => project.mode === 'warehouse')) {
+      sendAll()
+      return
+    }
+
+    setPicker({ count: targets.length, loading: true, accounts: [], selectedKey: null, error: null })
+    try {
+      const accounts = await fetchSenderAccounts()
+      // Start with the account most of the earlier emails came from (follow-ups), otherwise this section's usual one.
+      const threadCounts = new Map()
+      targets.forEach(({ project }) => {
+        const key = threadAccount(project, accounts)?.key
+        if (key) threadCounts.set(key, (threadCounts.get(key) ?? 0) + 1)
+      })
+      const [topThread] = [...threadCounts].sort((a, b) => b[1] - a[1])
+      const defaultKey = topThread?.[0] ?? mailboxForMode(targets[0].project.mode)
+      const selectedKey = accounts.some(({ key }) => key === defaultKey) ? defaultKey : null
+      setPicker((prev) => prev && { ...prev, loading: false, accounts, selectedKey })
+    } catch (err) {
+      setPicker((prev) => prev && { ...prev, loading: false, error: err.message || 'Failed to load the sending accounts.' })
+    }
+  }
+
+  const handlePickerConfirm = () => {
+    const { selectedKey } = picker
+    if (!selectedKey) return
+    setPicker(null)
+    sendAll(selectedKey)
+  }
+
+  // Every email in the batch goes out from `account`; without it the server uses the type's default.
+  const sendAll = async (account) => {
+    const targets = getTargets()
     if (targets.length === 0 || sending || pendingChoices > 0) return
 
     setSending(true)
@@ -459,6 +506,7 @@ const Automation = () => {
       const { subject, body } = parseGeneratedEmail(project.generatedEmail, BOLD_MODES.includes(project.mode))
       try {
         await sendEmail({
+          account,
           to: project.email,
           subject,
           text: body,
@@ -556,6 +604,14 @@ const Automation = () => {
 
   return (
     <div className="px-6 py-6">
+      {picker && (
+        <SenderPicker
+          {...picker}
+          onSelect={(selectedKey) => setPicker((prev) => prev && { ...prev, selectedKey })}
+          onCancel={() => setPicker(null)}
+          onConfirm={handlePickerConfirm}
+        />
+      )}
       {sending && (
         <div className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-4 bg-white/85 backdrop-blur-sm">
           <Loader />
@@ -672,7 +728,7 @@ const Automation = () => {
         <button
           type="button"
           disabled={sending || pendingChoices > 0}
-          onClick={handleSendAll}
+          onClick={handleSendClick}
           className="flex h-[52px] items-center justify-center rounded-xl bg-[#1070BA] px-10 font-bold text-white shadow-[0_10px_22px_rgba(16,112,186,0.22)] transition hover:-translate-y-px hover:bg-[#0c609f] disabled:cursor-not-allowed disabled:bg-[#e9eff3] disabled:text-[#94a5b2] disabled:shadow-none disabled:hover:translate-y-0"
         >
           {sending ? 'Sending…' : 'Send to all'}

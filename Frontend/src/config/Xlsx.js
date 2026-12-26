@@ -101,8 +101,18 @@ const matchNbfcHeaders = (headers) => {
   return map
 }
 
+// The person's name for [Name] in the Custom template: "Contact Name", "Director", "Full Name"... (not "Contact Number").
+// A plain "Name" column is the person only when the sheet also has a "Company Name" column.
+const PERSON_HEADER = /^(contact|director|person|first|full|client|customer)[-_\s]*(person[-_\s]*)?(name)?$/i
+const matchPersonHeaders = (headers) => {
+  const find = (pattern) => headers.find((header) => pattern.test(header.trim()))
+  const companyName = find(/^company\s*name$/i)
+  const contactName = find(PERSON_HEADER) ?? (companyName && find(/^name$/i))
+  return { contactName, ...(companyName && { companyName }) }
+}
+
 // NBFC and Housing Finance sheets share the same "Company Name" + "Email" layout.
-const extractCompanyEmailsFromFile = (file, { validateEmail = true, sheetName: onlySheet } = {}, toRecord) => {
+const extractCompanyEmailsFromFile = (file, { validateEmail = true, sheetName: onlySheet, personNames = false } = {}, toRecord) => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
 
@@ -118,7 +128,8 @@ const extractCompanyEmailsFromFile = (file, { validateEmail = true, sheetName: o
           const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: '' })
           if (rows.length === 0) return
 
-          const headerMap = matchNbfcHeaders(Object.keys(rows[0]))
+          const headers = Object.keys(rows[0])
+          const headerMap = { ...matchNbfcHeaders(headers), ...(personNames && matchPersonHeaders(headers)) }
           if (!headerMap.email) return
           foundEmailColumn = true
           if (!headerMap.companyName) return
@@ -135,7 +146,9 @@ const extractCompanyEmailsFromFile = (file, { validateEmail = true, sheetName: o
 
             emails.forEach((email, index) => {
               if (validateEmail && !EMAIL_PATTERN.test(email)) return
-              records.push(toRecord({ email, companyName, contactName: contactNames[index] ?? '', website, subject }))
+              // One name for several emails in a row: Custom uses it for all of them.
+              const contactName = contactNames[index] ?? (personNames ? contactNames[0] : undefined) ?? ''
+              records.push(toRecord({ email, companyName, contactName, website, subject }))
             })
           })
         })
@@ -231,34 +244,39 @@ export const extractHousingFromFile = (file, options) =>
 // ---------- Custom template (the user writes the subject and body; sent from the main mailbox) ----------
 
 export const CUSTOM_COMPANY_PLACEHOLDER = '[Company Name]'
+export const CUSTOM_NAME_PLACEHOLDER = '[Name]'
 export const DEFAULT_CUSTOM_SUBJECT = `Funding options for ${CUSTOM_COMPANY_PLACEHOLDER}`
 
-// "[Company Name]" (any case/spacing) -> the row's company name.
-const fillCompanyName = (text, companyName) =>
-  String(text ?? '').replace(/\[\s*company\s*name\s*\]/gi, () => companyName)
+// "[Company Name]" and "[Name]" (any case/spacing) -> the row's company and the person's first name
+// ("Sir/Madam" when the row has no name).
+const fillPlaceholders = (text, { companyName, contactName }) =>
+  String(text ?? '').replace(/\[\s*(company\s*)?name\s*\]/gi, (_, company) =>
+    company ? companyName : toDcGreetingName(contactName) || 'Sir/Madam'
+  )
 
 // Subject: the row's Subject cell when filled, otherwise the typed subject (default "Funding options for [Company Name]").
-// Body: exactly as typed; **...** is sent as real bold (the server turns it into HTML).
-export const buildCustomText = ({ companyName, sheetSubject, customSubject, customBody }) => {
-  const subject = (String(sheetSubject ?? '').trim() || fillCompanyName(customSubject?.trim() || DEFAULT_CUSTOM_SUBJECT, companyName))
+// Body: as typed, with the placeholders filled in; **...** is sent as real bold (the server turns it into HTML).
+export const buildCustomText = ({ companyName, contactName, sheetSubject, customSubject, customBody }) => {
+  const subject = (String(sheetSubject ?? '').trim() || fillPlaceholders(customSubject?.trim() || DEFAULT_CUSTOM_SUBJECT, { companyName, contactName }))
     .replace(/\s+/g, ' ')
     .trim()
-  return `Subject: ${subject}\n\n${fillCompanyName(customBody, companyName).trim()}`
+  return `Subject: ${subject}\n\n${fillPlaceholders(customBody, { companyName, contactName }).trim()}`
 }
 
 // `template` ({ subject, body }) is what the user typed on the upload page; it is kept on every record
 // so "regenerate" on the review page rebuilds the same email.
 export const extractCustomFromFile = (file, { template = {}, ...options } = {}) =>
-  extractCompanyEmailsFromFile(file, options, ({ email, companyName, subject }) => ({
+  extractCompanyEmailsFromFile(file, { ...options, personNames: true }, ({ email, companyName, contactName, subject }) => ({
     mode: 'custom',
     email,
     companyName,
+    contactName,
     sheetSubject: subject,
     customSubject: template.subject ?? '',
     customBody: template.body ?? '',
     // Reused by the Automation card header and Status logs.
     projectName: companyName,
-    directorName: '',
+    directorName: contactName,
   }))
 
 // ---------- DC Advisors (data centre outreach, fixed template) ----------
@@ -455,6 +473,10 @@ export const buildWarehouseText = ({ company, contactName }) =>
 // Sheet needs Company Name, Director Name and Email id columns (any position).
 export const extractWarehouseFromFile = (file, options) =>
   extractContactsFromFile(file, options, 'warehouse', { email: 'Email id', contactName: 'Director Name' })
+
+// MPL: same sheet, email and automatic follow-ups as Warehouse, but the user picks the sending account.
+export const extractMplFromFile = (file, options) =>
+  extractContactsFromFile(file, options, 'mpl', { email: 'Email id', contactName: 'Director Name' })
 
 // ---------- NBFC follow-up (bulk send, fixed template) ----------
 

@@ -1,6 +1,6 @@
 import { Fragment, useRef } from 'react'
-import { Bold, Building2, RotateCcw } from 'lucide-react'
-import { CUSTOM_COMPANY_PLACEHOLDER, DEFAULT_CUSTOM_SUBJECT } from '../config/Xlsx'
+import { Bold, Building2, RotateCcw, UserRound } from 'lucide-react'
+import { CUSTOM_COMPANY_PLACEHOLDER, CUSTOM_NAME_PLACEHOLDER, DEFAULT_CUSTOM_SUBJECT } from '../config/Xlsx'
 
 const BOLD_MARK = '**'
 
@@ -43,8 +43,8 @@ const insertAt = (value, start, end, text) => ({
   end: start + text.length,
 })
 
-// Preview: **...** shown bold, [Company Name] highlighted, line breaks kept.
-const PLACEHOLDER_SPLIT = /(\[\s*company\s*name\s*\])/i
+// Preview: **...** shown bold, [Company Name] and [Name] highlighted, line breaks kept.
+const PLACEHOLDER_SPLIT = /(\[\s*(?:company\s*)?name\s*\])/i
 const renderPreviewLine = (line) =>
   line.split(/(\*\*[^*\n]+\*\*)/g).map((part, index) => {
     const isBold = /^\*\*[^*\n]+\*\*$/.test(part)
@@ -75,7 +75,7 @@ const ToolbarButton = ({ onClick, title, children }) => (
 const fieldClass =
   'w-full rounded-xl border border-[#d6e6f1] bg-white px-4 text-[13px] text-[#102a43] outline-none transition placeholder:text-[#a3b3c0] focus:border-[#1070BA] focus:shadow-[0_0_0_3px_rgba(16,112,186,0.12)]'
 
-// Subject + body editor for the Custom template. [Company Name] is filled from each row of the sheet.
+// Subject + body editor for the Custom template. [Company Name] and [Name] are filled from each row of the sheet.
 const CustomTemplateComposer = ({ subject, body, onSubjectChange, onBodyChange }) => {
   const bodyRef = useRef(null)
   const subjectRef = useRef(null)
@@ -92,11 +92,11 @@ const CustomTemplateComposer = ({ subject, body, onSubjectChange, onBodyChange }
     })
   }
 
-  const insertIntoSubject = () => {
+  const insertIntoSubject = (placeholder) => {
     const input = subjectRef.current
     const start = input?.selectionStart ?? subject.length
     const end = input?.selectionEnd ?? subject.length
-    const result = insertAt(subject, start, end, CUSTOM_COMPANY_PLACEHOLDER)
+    const result = insertAt(subject, start, end, placeholder)
     onSubjectChange(result.value)
     requestAnimationFrame(() => {
       input?.focus()
@@ -117,9 +117,13 @@ const CustomTemplateComposer = ({ subject, body, onSubjectChange, onBodyChange }
         <div className="mb-2 flex items-center justify-between gap-2">
           <label htmlFor="custom-subject" className="text-[11px] font-extrabold tracking-[0.08em] text-[#7c8e9e]">SUBJECT</label>
           <div className="flex gap-1.5">
-            <ToolbarButton onClick={insertIntoSubject} title="Insert the company name from the sheet">
+            <ToolbarButton onClick={() => insertIntoSubject(CUSTOM_COMPANY_PLACEHOLDER)} title="Insert the company name from the sheet">
               <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
               Company Name
+            </ToolbarButton>
+            <ToolbarButton onClick={() => insertIntoSubject(CUSTOM_NAME_PLACEHOLDER)} title="Insert the person's first name from the sheet">
+              <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+              Name
             </ToolbarButton>
             {subject !== DEFAULT_CUSTOM_SUBJECT && (
               <ToolbarButton onClick={() => onSubjectChange(DEFAULT_CUSTOM_SUBJECT)} title={`Reset to "${DEFAULT_CUSTOM_SUBJECT}"`}>
@@ -139,7 +143,8 @@ const CustomTemplateComposer = ({ subject, body, onSubjectChange, onBodyChange }
           className={`${fieldClass} h-11`}
         />
         <p className="mt-1 text-[11px] text-[#7c8e9e]">
-          <strong>{CUSTOM_COMPANY_PLACEHOLDER}</strong> is replaced with each row's company name. A <strong>Subject</strong> column in the sheet overrides this for that row.
+          <strong>{CUSTOM_COMPANY_PLACEHOLDER}</strong> is replaced with each row's company name and{' '}
+          <strong>{CUSTOM_NAME_PLACEHOLDER}</strong> with the person's first name ("Sir/Madam" if the sheet has none). A <strong>Subject</strong> column in the sheet overrides this for that row.
         </p>
       </div>
 
@@ -158,6 +163,10 @@ const CustomTemplateComposer = ({ subject, body, onSubjectChange, onBodyChange }
               <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
               Company Name
             </ToolbarButton>
+            <ToolbarButton onClick={() => editBody((value, start, end) => insertAt(value, start, end, CUSTOM_NAME_PLACEHOLDER))} title="Insert the person's first name from the sheet">
+              <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+              Name
+            </ToolbarButton>
           </div>
         </div>
         <textarea
@@ -167,10 +176,10 @@ const CustomTemplateComposer = ({ subject, body, onSubjectChange, onBodyChange }
           value={body}
           onChange={(event) => onBodyChange(event.target.value)}
           onKeyDown={handleBodyKeyDown}
-          placeholder={'Dear Sir/Madam,\n\nWrite your email here. Select text and press Bold (or Ctrl+B) to make it bold.\n\nBest regards,\n…'}
+          placeholder={'Dear [Name],\n\nWrite your email here. Select text and press Bold (or Ctrl+B) to make it bold.\n\nBest regards,\n…'}
           className={`${fieldClass} resize-y py-3 leading-relaxed`}
         />
-        <p className="mt-1 text-[11px] text-[#7c8e9e]">Saved on this browser until you change it. The email is sent exactly as written.</p>
+        <p className="mt-1 text-[11px] text-[#7c8e9e]">Saved on this browser until you change it. The email is sent as written, with the names filled in.</p>
       </div>
 
       {body.trim() && (

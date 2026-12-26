@@ -1,10 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState } from 'react'
-import { BrainCircuit, Building, Building2, Landmark, PenLine, Server, Warehouse } from 'lucide-react'
+import { BrainCircuit, Building, Building2, Landmark, PenLine, Server, Truck, Warehouse } from 'lucide-react'
 import { safeSetItem } from './storage'
 
 // `sheets` lists the Excel columns each upload needs (shown on the upload card);
-// `mailbox` is the server mailbox the emails go out from (see mailboxFor in Backend/server.js).
+// `mailbox` is the default sending account (see ACCOUNTS in Backend/server.js); all but Warehouse can pick another when sending.
 export const MODES = [
   {
     key: 'realEstate',
@@ -47,12 +47,20 @@ export const MODES = [
     sheets: [{ required: ['Company Name', 'Director Name', 'Email id'] }],
   },
   {
+    key: 'mpl',
+    label: 'MPL',
+    hint: 'Warehousing & logistics park outreach, from any account',
+    Icon: Truck,
+    mailbox: 'main',
+    sheets: [{ required: ['Company Name', 'Director Name', 'Email id'] }],
+  },
+  {
     key: 'custom',
     label: 'Custom',
     hint: 'Write your own subject & email, sent to every row',
     Icon: PenLine,
     mailbox: 'main',
-    sheets: [{ required: ['Company Name', 'Email'], optional: ['Subject'] }],
+    sheets: [{ required: ['Company Name', 'Email'], optional: ['Name', 'Subject'] }],
   },
   {
     key: 'intelligence',
@@ -67,8 +75,9 @@ export const MODES = [
   },
 ]
 
-// Which server mailbox an email type sends from (follow-ups use the main one).
-export const mailboxForMode = (mode) => MODES.find(({ key }) => key === mode)?.mailbox ?? 'main'
+// The default sending account for an email type, follow-ups included.
+export const mailboxForMode = (mode) =>
+  MODES.find(({ key }) => key === String(mode ?? '').replace(/FollowUp$/, ''))?.mailbox ?? 'main'
 
 const MODE_STORAGE_KEY = 'emailMode'
 

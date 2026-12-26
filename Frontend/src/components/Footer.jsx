@@ -3,9 +3,8 @@ import { Send } from 'lucide-react'
 import { fetchTodayEmailStats } from '../config/api'
 import { mailboxForMode, useMode } from '../config/mode'
 
-// Fallbacks until the server replies; the server's caps are the source of truth.
-// DC Advisors and Warehouse send from their own mailboxes, so each has its own count and cap.
-const DEFAULT_CAPS = { main: 250, dc: 500, warehouse: 500 }
+// Only Warehouse has a daily cap. This is the fallback until the server replies; its cap is the source of truth.
+const DEFAULT_WAREHOUSE_CAP = 500
 const MAILBOX_LABELS = { dc: ' · DC Advisors', warehouse: ' · Warehouse' }
 // How often other devices pick up sends made elsewhere.
 const POLL_MS = 15000
@@ -41,11 +40,11 @@ const Footer = () => {
     }
   }, [])
 
-  // Older servers only return the main mailbox's top-level { sent, cap }.
+  // Older servers only return the main mailbox's top-level { sent }.
   const current = stats?.mailboxes?.[mailbox] ?? (mailbox === 'main' ? stats : null)
   const sentToday = current?.sent ?? null
-  const dailyGoal = current?.cap || DEFAULT_CAPS[mailbox]
-  const progress = Math.min(((sentToday ?? 0) / dailyGoal) * 100, 100)
+  const dailyGoal = mailbox === 'warehouse' ? current?.cap || DEFAULT_WAREHOUSE_CAP : null
+  const progress = dailyGoal ? Math.min(((sentToday ?? 0) / dailyGoal) * 100, 100) : 0
 
   return (
     <footer className="sticky bottom-0 z-40 border-t border-[#e3edf4] bg-white/85 backdrop-blur-md">
@@ -54,22 +53,26 @@ const Footer = () => {
           <Send className="h-3 w-3 text-[#1070BA]" strokeWidth={2} aria-hidden="true" />
           Today{MAILBOX_LABELS[mailbox] ?? ''}
         </span>
-        <div
-          className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#e3edf4]"
-          role="progressbar"
-          aria-valuenow={sentToday ?? 0}
-          aria-valuemin={0}
-          aria-valuemax={dailyGoal}
-          aria-label="Emails sent today"
-        >
+        {dailyGoal ? (
           <div
-            className="h-full rounded-full bg-[#1070BA] transition-[width] duration-500"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
+            className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#e3edf4]"
+            role="progressbar"
+            aria-valuenow={sentToday ?? 0}
+            aria-valuemin={0}
+            aria-valuemax={dailyGoal}
+            aria-label="Emails sent today"
+          >
+            <div
+              className="h-full rounded-full bg-[#1070BA] transition-[width] duration-500"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+        ) : (
+          <span className="flex-1" />
+        )}
         <span className="shrink-0 text-[11px] font-bold text-[#102a43]">
           {sentToday ?? '–'}
-          <span className="font-medium text-[#8394a5]"> / {dailyGoal} sent</span>
+          <span className="font-medium text-[#8394a5]"> {dailyGoal ? `/ ${dailyGoal} sent` : 'sent'}</span>
         </span>
       </div>
     </footer>

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, CalendarClock, RefreshCw, StopCircle } from 'lucide-react'
-import { fetchWarehouseFollowUps, stopWarehouseFollowUp } from '../config/api'
+import { fetchAutoFollowUps, stopAutoFollowUp } from '../config/api'
 
 const STATUS_STYLES = {
   active: { label: 'Scheduled', className: 'bg-sky-100 text-sky-700' },
@@ -17,32 +17,33 @@ const formatDate = (value) => {
 }
 
 // The server sends these on its own; this panel shows where each address is in its schedule.
-const WarehouseFollowUps = () => {
+// `section` is 'warehouse' or 'mpl'; render with a `key` per section so switching reloads it.
+const WarehouseFollowUps = ({ section = 'warehouse', label = 'Warehouse' }) => {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [stoppingId, setStoppingId] = useState(null)
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      setData(await fetchWarehouseFollowUps())
+      setData(await fetchAutoFollowUps(section))
     } catch (err) {
       setError(err.message)
     } finally {
       setLoading(false)
     }
-  }
+  }, [section])
 
   useEffect(() => {
     load()
-  }, [])
+  }, [load])
 
   const handleStop = async (id) => {
     setStoppingId(id)
     try {
-      await stopWarehouseFollowUp(id)
+      await stopAutoFollowUp(section, id)
       await load()
     } catch (err) {
       setError(err.message)
@@ -59,10 +60,10 @@ const WarehouseFollowUps = () => {
       <div className="rounded-[18px] border border-[#e3edf4] bg-white/95 p-[22px] shadow-[0_24px_70px_rgba(22,65,96,0.12)] sm:rounded-[22px] sm:p-8">
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <span className="mb-[5px] block text-[10px] font-extrabold tracking-[0.13em] text-[#1070BA]">WAREHOUSE FOLLOW-UP</span>
+            <span className="mb-[5px] block text-[10px] font-extrabold tracking-[0.13em] text-[#1070BA]">{label.toUpperCase()} FOLLOW-UP</span>
             <h2 className="font-heading text-[22px] font-bold tracking-[-0.02em] text-[#102a43]">Automatic follow-ups</h2>
             <p className="mt-1 text-[13px] text-[#7c8e9e]">
-              Every Warehouse email gets {data?.maxFollowUps ?? 4} follow-ups, one every {data?.intervalDays ?? 10} days, as a reply in the same
+              Every {label} email gets {data?.maxFollowUps ?? 4} follow-ups, one every {data?.intervalDays ?? 10} days, as a reply in the same
               thread. They stop automatically if the person replies.
             </p>
           </div>
@@ -86,7 +87,7 @@ const WarehouseFollowUps = () => {
         {rows.length === 0 ? (
           <p className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-[#c8e0f1] bg-[#f7fbfe] py-8 text-[13px] text-[#7c8e9e]">
             <CalendarClock className="h-4 w-4" />
-            {loading ? 'Loading…' : 'No follow-ups scheduled yet. They start when a Warehouse email is sent.'}
+            {loading ? 'Loading…' : `No follow-ups scheduled yet. They start when a ${label} email is sent.`}
           </p>
         ) : (
           <>
@@ -109,7 +110,10 @@ const WarehouseFollowUps = () => {
                           {row.companyName || '—'}
                           {row.directorName && <div className="text-[12px] font-normal text-[#617487]">{row.directorName}</div>}
                         </td>
-                        <td className="px-3 py-2 text-[#476072]">{row.email}</td>
+                        <td className="px-3 py-2 text-[#476072]">
+                          {row.email}
+                          {row.fromEmail && <div className="text-[12px] text-[#7c8e9e]">from {row.fromEmail}</div>}
+                        </td>
                         <td className="whitespace-nowrap px-3 py-2 text-[#476072]">{formatDate(row.firstSentAt)}</td>
                         <td className="whitespace-nowrap px-3 py-2 text-[#476072]">{row.sent} / {data.maxFollowUps}</td>
                         <td className="whitespace-nowrap px-3 py-2 text-[#476072]">{row.status === 'active' ? formatDate(row.nextDueAt) : '—'}</td>

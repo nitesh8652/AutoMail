@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AlertTriangle, ChevronRight, Database, LockKeyhole, Upload } from 'lucide-react'
-import { DEFAULT_CUSTOM_SUBJECT, extractCustomFromFile, extractDcAdvisorsFromFile, extractHousingFromFile, extractNbfcFromFile, extractRealEstateFromFile, extractWarehouseFromFile, listSheetNames, readIntelligenceFiles } from '../../config/Xlsx'
+import { DEFAULT_CUSTOM_SUBJECT, extractCustomFromFile, extractDcAdvisorsFromFile, extractHousingFromFile, extractMplFromFile, extractNbfcFromFile, extractRealEstateFromFile, extractWarehouseFromFile, listSheetNames, readIntelligenceFiles } from '../../config/Xlsx'
 import { uploadIntelligenceData } from '../../config/api'
 import { LAST_SCAN_STORAGE_KEY, safeSetItem } from '../../config/storage'
 import { MODES, useMode } from '../../config/mode'
@@ -124,7 +124,7 @@ const Hero = () => {
         navigate('/intelligence')
         return
       }
-      const extract = { realEstate: extractRealEstateFromFile, nbfc: extractNbfcFromFile, housing: extractHousingFromFile, dcAdvisors: extractDcAdvisorsFromFile, warehouse: extractWarehouseFromFile, custom: extractCustomFromFile }[mode]
+      const extract = { realEstate: extractRealEstateFromFile, nbfc: extractNbfcFromFile, housing: extractHousingFromFile, dcAdvisors: extractDcAdvisorsFromFile, warehouse: extractWarehouseFromFile, mpl: extractMplFromFile, custom: extractCustomFromFile }[mode]
       const template = isCustom ? { subject: customSubject, body: customBody } : undefined
       const projects = await extract(file, { validateEmail, sheetName, template })
       if (projects.length === 0) {
@@ -299,7 +299,8 @@ const Hero = () => {
     {mode === 'nbfc' && <NbfcFollowUp />}
     {isIntelligence && <NbfcFollowUp variant="intelligence" />}
     {mode === 'dcAdvisors' && <NbfcFollowUp variant="dcAdvisors" />}
-    {mode === 'warehouse' && <WarehouseFollowUps />}
+    {mode === 'warehouse' && <WarehouseFollowUps key="warehouse" />}
+    {mode === 'mpl' && <WarehouseFollowUps key="mpl" section="mpl" label="MPL" />}
     </>
   )
 }

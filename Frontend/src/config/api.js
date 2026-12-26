@@ -51,15 +51,16 @@ export const generateRealEstateEmail = async (record) => {
 }
 
 // `meta` ({ type, companyName, directorName }) is stored with the send for the Status history.
-export const sendEmail = async ({ to, subject, text, meta, inReplyTo, references }) => {
+// `account` is the key of the sending account (see fetchSenderAccounts); without it the server uses the type's default.
+export const sendEmail = async ({ account, to, subject, text, meta, inReplyTo, references }) => {
   const response = await fetch(`${API_BASE}/api/send-email`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to, subject, text, meta, inReplyTo, references }),
+    body: JSON.stringify({ account, to, subject, text, meta, inReplyTo, references }),
   })
   const data = await readJson(response)
   if (!response.ok) {
-    // `code` is 'DAILY_CAP_REACHED' when the mailbox has hit today's limit, so the send loop can stop.
+    // `code` is 'DAILY_CAP_REACHED' when Warehouse has hit today's limit, so the send loop can stop.
     throw Object.assign(new Error(data.error || 'Failed to send email.'), { code: data.code })
   }
   return data
@@ -94,10 +95,10 @@ const generateTemplatedEmail = async (record) => {
   if (record.mode === 'housing') return buildHousingFinanceText(record.companyName)
   // DC Advisors: fixed template; subject from company_name, greeting "Dear Sir/Madam".
   if (record.mode === 'dcAdvisors') return buildDcAdvisorsText(record)
-  // Custom: the subject and body the user typed, with [Company Name] filled in per row.
+  // Custom: the subject and body the user typed, with [Company Name] and [Name] filled in per row.
   if (record.mode === 'custom') return buildCustomText(record)
-  // Warehouse: fixed template; subject from Company Name, greeting from Director Name.
-  if (record.mode === 'warehouse') return buildWarehouseText(record)
+  // Warehouse and MPL: same fixed template; subject from Company Name, greeting from Director Name.
+  if (record.mode === 'warehouse' || record.mode === 'mpl') return buildWarehouseText(record)
   const output = await generateEmailContent(record.prompt)
   if (record.mode === 'nbfc') return shortenFirmNameInBody(buildNbfcEmail(record, output))
   if (record.mode === 'intelligence') return shortenFirmNameInBody(buildIntelligenceEmail(record, output))
@@ -175,7 +176,8 @@ export const logIntelligenceEmail = (entry) =>
 export const fetchEmailHistory = async () =>
   (await requestJson('/api/email-history', undefined, 'Failed to load the email history.')).history
 
-// Last email sent to each address (looked up in that mailbox's Gmail Sent folder: 'main' or 'dc'), keyed by lowercased email.
+// Last email sent to each address (looked up in the Gmail Sent folder of the account that sent it; `mailbox`,
+// 'main' or 'dc', is the default), keyed by lowercased email.
 export const fetchFollowUpThreads = async (emails, mailbox = 'main') => {
   const { threads } = await requestJson(
     '/api/followup/threads',
@@ -192,12 +194,19 @@ export const clearEmailHistory = () =>
 export const fetchSenders = async () =>
   (await requestJson('/api/senders', undefined, 'Failed to load the sending addresses.')).senders
 
-// Automatic Warehouse follow-ups: { followUps, maxFollowUps, intervalDays }.
-export const fetchWarehouseFollowUps = () =>
-  requestJson('/api/warehouse-followups', undefined, 'Failed to load the warehouse follow-ups.')
+// Every account emails can be sent from: [{ key, name, address }].
+export const fetchSenderAccounts = async () => {
+  const { accounts } = await requestJson('/api/senders', undefined, 'Failed to load the sending accounts.')
+  if (!accounts) throw new Error('The backend server is out of date. Restart the backend (npm start in the Backend folder) and try again.')
+  return accounts
+}
 
-export const stopWarehouseFollowUp = (id) =>
-  postJson(`/api/warehouse-followups/${id}/stop`, {}, 'Failed to stop the follow-ups.')
+// Automatic follow-ups of a section ('warehouse' or 'mpl'): { followUps, maxFollowUps, intervalDays }.
+export const fetchAutoFollowUps = (section) =>
+  requestJson(`/api/${section}-followups`, undefined, 'Failed to load the follow-ups.')
+
+export const stopAutoFollowUp = (section, id) =>
+  postJson(`/api/${section}-followups/${id}/stop`, {}, 'Failed to stop the follow-ups.')
 
 // Shared across devices: counted by the server from every email it sends.
 export const fetchTodayEmailStats = () =>

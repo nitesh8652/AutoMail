@@ -35,10 +35,11 @@ const Columns = ({ names }) =>
     </span>
   ))
 
-// What the Excel must contain, and which address the emails are sent from.
+// What the Excel must contain, and which address the emails are sent from (Warehouse only; the rest pick when sending).
 // `sheets`: [{ label?, required: [...], optional?: [...] }]
 const SheetGuide = ({ sheets = [], mailbox }) => {
   const sender = useSender(mailbox)
+  const fixedSender = mailbox === 'warehouse'
 
   return (
     <div className="mt-3 grid gap-2 rounded-xl border border-[#e3edf4] bg-[#f7fbfe] px-3.5 py-3 text-left text-[11px] leading-[1.5] text-[#536779]">
@@ -61,13 +62,19 @@ const SheetGuide = ({ sheets = [], mailbox }) => {
       <div className="flex items-start gap-2">
         <Mail className="mt-px w-3.5 shrink-0 text-[#1070BA]" strokeWidth={2} aria-hidden="true" />
         <span>
-          Sent from{' '}
-          {sender ? (
-            <strong className="text-[#102a43]">
-              {sender.name} &lt;{sender.address}&gt;
-            </strong>
+          {!fixedSender ? (
+            'You choose the sending account when you click Send.'
           ) : (
-            <em className="not-italic text-[#8394a5]">{sender === null ? 'loading…' : 'not configured'}</em>
+            <>
+              Sent from{' '}
+              {sender ? (
+                <strong className="text-[#102a43]">
+                  {sender.name} &lt;{sender.address}&gt;
+                </strong>
+              ) : (
+                <em className="not-italic text-[#8394a5]">{sender === null ? 'loading…' : 'not configured'}</em>
+              )}
+            </>
           )}
         </span>
       </div>

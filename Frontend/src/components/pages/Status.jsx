@@ -14,6 +14,8 @@ const TYPE_LABELS = {
   dcAdvisorsFollowUp: 'DC Advisors follow-up',
   warehouse: 'Warehouse',
   warehouseFollowUp: 'Warehouse follow-up',
+  mpl: 'MPL',
+  mplFollowUp: 'MPL follow-up',
   custom: 'Custom',
   other: 'Other',
 }
@@ -29,6 +31,8 @@ const TYPE_STYLES = {
   dcAdvisorsFollowUp: 'bg-teal-100 text-teal-700',
   warehouse: 'bg-orange-100 text-orange-700',
   warehouseFollowUp: 'bg-yellow-100 text-yellow-800',
+  mpl: 'bg-lime-100 text-lime-700',
+  mplFollowUp: 'bg-green-100 text-green-800',
   custom: 'bg-rose-100 text-rose-700',
   other: 'bg-slate-100 text-slate-600',
 }

@@ -61,39 +61,99 @@ const debtDeskLogin =
       : null
 const warehouseTransporter = nodemailer.createTransport({ service: 'gmail', auth: debtDeskLogin ?? {} })
 
-// Picks the sending mailbox for an email type; `missing` names the env vars when it isn't configured.
-const mailboxFor = (type) => {
-  if (type === 'dcAdvisors' || type === 'dcAdvisorsFollowUp') {
-    return {
-      key: 'dc',
-      transporter: dcTransporter,
-      user: process.env.DC_EMAIL_FROM || process.env.DC_EMAIL_USER,
-      // Must be set here: nodemailer's "From" overrides the name configured in Gmail's "Send mail as".
-      name: process.env.DC_EMAIL_FROM_NAME || 'DC Advisory',
-      missing: !process.env.DC_EMAIL_USER || !process.env.DC_EMAIL_PASS ? 'DC_EMAIL_USER/DC_EMAIL_PASS' : null,
-    }
-  }
-  if (type === 'warehouse') {
-    return {
-      key: 'warehouse',
-      transporter: warehouseTransporter,
-      user: debtDeskLogin?.user,
-      name: process.env.DEBTDESK_EMAIL_FROM_NAME || 'Express Rupya Capital Advisors',
-      missing: debtDeskLogin ? null : `DEBTDESK_EMAIL_USER/DEBTDESK_EMAIL_PASS (or EMAIL_USER=${DEBTDESK_ADDRESS})`,
-    }
-  }
-  return {
+// Every account emails can go out from. `auth` is the Gmail login (aliases share their primary account's);
+// `missing` names the env vars when it isn't configured.
+const mainAuth =
+  process.env.EMAIL_USER && process.env.EMAIL_PASS ? { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS } : null
+const dcAuth =
+  process.env.DC_EMAIL_USER && process.env.DC_EMAIL_PASS
+    ? { user: process.env.DC_EMAIL_USER, pass: process.env.DC_EMAIL_PASS }
+    : null
+const adminAuth =
+  process.env.ADMIN_EMAIL_USER && process.env.ADMIN_EMAIL_PASS
+    ? { user: process.env.ADMIN_EMAIL_USER, pass: process.env.ADMIN_EMAIL_PASS }
+    : null
+const adminTransporter = nodemailer.createTransport({ service: 'gmail', auth: adminAuth ?? {} })
+
+const ACCOUNTS = {
+  main: {
     key: 'main',
     transporter,
+    auth: mainAuth,
     user: process.env.EMAIL_USER,
     name: 'Express Rupya Capital Advisors',
-    missing: !process.env.EMAIL_USER || !process.env.EMAIL_PASS ? 'EMAIL_USER/EMAIL_PASS' : null,
-  }
+    missing: mainAuth ? null : 'EMAIL_USER/EMAIL_PASS',
+  },
+  dc: {
+    key: 'dc',
+    transporter: dcTransporter,
+    auth: dcAuth,
+    user: process.env.DC_EMAIL_FROM || process.env.DC_EMAIL_USER,
+    // Must be set here: nodemailer's "From" overrides the name configured in Gmail's "Send mail as".
+    name: process.env.DC_EMAIL_FROM_NAME || 'DC Advisory',
+    missing: dcAuth ? null : 'DC_EMAIL_USER/DC_EMAIL_PASS',
+  },
+  // Another alias of the DC_EMAIL_USER account, so it uses the same login.
+  land: {
+    key: 'land',
+    transporter: dcTransporter,
+    auth: dcAuth,
+    user: process.env.LAND_EMAIL_FROM,
+    name: process.env.LAND_EMAIL_FROM_NAME || 'Land Advisory',
+    missing: dcAuth && process.env.LAND_EMAIL_FROM ? null : 'LAND_EMAIL_FROM (with DC_EMAIL_USER/DC_EMAIL_PASS)',
+  },
+  // Also an alias of the DC_EMAIL_USER account.
+  logistics: {
+    key: 'logistics',
+    transporter: dcTransporter,
+    auth: dcAuth,
+    user: process.env.LOGISTICS_EMAIL_FROM,
+    name: process.env.LOGISTICS_EMAIL_FROM_NAME || 'Logistics Advisory',
+    missing: dcAuth && process.env.LOGISTICS_EMAIL_FROM ? null : 'LOGISTICS_EMAIL_FROM (with DC_EMAIL_USER/DC_EMAIL_PASS)',
+  },
+  admin: {
+    key: 'admin',
+    transporter: adminTransporter,
+    auth: adminAuth,
+    user: process.env.ADMIN_EMAIL_USER,
+    name: process.env.ADMIN_EMAIL_FROM_NAME || 'Express Rupya Capital Advisors',
+    missing: adminAuth ? null : 'ADMIN_EMAIL_USER/ADMIN_EMAIL_PASS',
+  },
+  warehouse: {
+    key: 'warehouse',
+    transporter: warehouseTransporter,
+    auth: debtDeskLogin,
+    user: debtDeskLogin?.user,
+    name: process.env.DEBTDESK_EMAIL_FROM_NAME || 'Express Rupya Capital Advisors',
+    missing: debtDeskLogin ? null : `DEBTDESK_EMAIL_USER/DEBTDESK_EMAIL_PASS (or EMAIL_USER=${DEBTDESK_ADDRESS})`,
+  },
 }
 
-// Daily send cap per mailbox (Gmail's practical limit for each account). DC Advisors and Warehouse have their own mailboxes and caps.
-const DAILY_EMAIL_CAP = 250
-const DC_DAILY_EMAIL_CAP = 500
+const DC_TYPES = ['dcAdvisors', 'dcAdvisorsFollowUp']
+const WAREHOUSE_TYPES = ['warehouse', 'warehouseFollowUp']
+const MPL_TYPES = ['mpl', 'mplFollowUp']
+
+// The sending account for an email: the one the user picked (`accountKey`), otherwise the type's default.
+// Warehouse always sends from Debt Desk. Undefined when the picked account doesn't exist.
+const mailboxFor = (type, accountKey) => {
+  if (WAREHOUSE_TYPES.includes(type)) return ACCOUNTS.warehouse
+  if (accountKey) return Object.hasOwn(ACCOUNTS, accountKey) ? ACCOUNTS[accountKey] : undefined
+  return DC_TYPES.includes(type) ? ACCOUNTS.dc : ACCOUNTS.main
+}
+
+// Configured accounts the user can choose from when sending. The same address set up twice (main and Debt Desk
+// on production) is listed once.
+const selectableAccounts = () => {
+  const seen = new Set()
+  return Object.values(ACCOUNTS).filter(({ user, missing }) => {
+    const address = String(user ?? '').trim().toLowerCase()
+    if (missing || seen.has(address)) return false
+    seen.add(address)
+    return true
+  })
+}
+
+// Only Warehouse has a daily send cap (its automatic follow-ups share it); every other email is uncapped.
 const WAREHOUSE_DAILY_EMAIL_CAP = 500
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000
 
@@ -103,13 +163,14 @@ const startOfTodayIST = () => {
   return new Date(now - (now % (24 * 60 * 60 * 1000)) - IST_OFFSET_MS)
 }
 
-const EMAIL_TYPES = ['realEstate', 'nbfc', 'nbfcFollowUp', 'intelligence', 'intelligenceFollowUp', 'housing', 'dcAdvisors', 'dcAdvisorsFollowUp', 'warehouse', 'warehouseFollowUp']
+const EMAIL_TYPES = ['realEstate', 'nbfc', 'nbfcFollowUp', 'intelligence', 'intelligenceFollowUp', 'housing', 'dcAdvisors', 'dcAdvisorsFollowUp', 'warehouse', 'warehouseFollowUp', 'mpl', 'mplFollowUp', 'custom']
 
 // email_send_log gained columns for the Status history; add them once if this database predates them.
 const HISTORY_COLUMNS = {
   email_type: 'VARCHAR(30) NULL',
   company_name: 'VARCHAR(255) NULL',
   director_name: 'VARCHAR(255) NULL',
+  from_email: 'VARCHAR(255) NULL',
 }
 const ensureHistoryColumns = async () => {
   try {
@@ -137,8 +198,8 @@ const logSend = (to, subject, status, errorMessage = null, meta = {}) =>
   pool
     .query(
       `INSERT INTO email_send_log
-         (to_email, subject, status, error_message, created_at, email_type, company_name, director_name)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (to_email, subject, status, error_message, created_at, email_type, company_name, director_name, from_email)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         to.slice(0, 255),
         subject.slice(0, 500) || null,
@@ -148,6 +209,7 @@ const logSend = (to, subject, status, errorMessage = null, meta = {}) =>
         EMAIL_TYPES.includes(meta.type) ? meta.type : null,
         clip(meta.companyName, 255),
         clip(meta.directorName, 255),
+        clip(meta.fromEmail, 255),
       ]
     )
     .catch((error) => console.error('Failed to log email send:', error.sqlMessage || error.message))
@@ -213,8 +275,8 @@ app.delete('/api/email-history', async (req, res) => {
   }
 })
 
-// Today's sent/failed counts per mailbox: DC Advisors and Warehouse rows count against their own mailboxes, everything else the main one.
-const MAILBOX_CAPS = { main: DAILY_EMAIL_CAP, dc: DC_DAILY_EMAIL_CAP, warehouse: WAREHOUSE_DAILY_EMAIL_CAP }
+// Today's sent/failed counts by section: DC Advisors, Warehouse, and everything else as main.
+const MAILBOX_CAPS = { warehouse: WAREHOUSE_DAILY_EMAIL_CAP }
 const countTodayByMailbox = async () => {
   const [rows] = await pool.query(
     `SELECT CASE WHEN email_type IN ('dcAdvisors', 'dcAdvisorsFollowUp') THEN 'dc'
@@ -230,8 +292,8 @@ const countTodayByMailbox = async () => {
   return counts
 }
 
-// Sends to one mailbox run one at a time, so back-to-back or parallel sends can't slip past the cap together.
-const mailboxQueues = { main: Promise.resolve(), dc: Promise.resolve(), warehouse: Promise.resolve() }
+// Sends to one mailbox run one at a time, so back-to-back or parallel sends can't slip past the Warehouse cap together.
+const mailboxQueues = Object.fromEntries(Object.keys(ACCOUNTS).map((key) => [key, Promise.resolve()]))
 const runInMailboxQueue = (key, task) => {
   const run = mailboxQueues[key].then(task, task)
   mailboxQueues[key] = run.catch(() => {})
@@ -242,7 +304,7 @@ app.get('/api/email-stats/today', async (req, res) => {
   try {
     const counts = await countTodayByMailbox()
     const mailboxes = Object.fromEntries(
-      Object.entries(counts).map(([key, count]) => [key, { ...count, cap: MAILBOX_CAPS[key] }])
+      Object.entries(counts).map(([key, count]) => [key, { ...count, cap: MAILBOX_CAPS[key] ?? null }])
     )
     // Top-level fields describe the main mailbox, for older frontends.
     res.json({ ...mailboxes.main, mailboxes })
@@ -252,7 +314,8 @@ app.get('/api/email-stats/today', async (req, res) => {
   }
 })
 
-// The "From" of each mailbox, so the upload page can say which address the emails go out from.
+// `senders`: the default "From" of each section, for the upload page.
+// `accounts`: every account the user can choose from when sending.
 app.get('/api/senders', (req, res) => {
   const senders = Object.fromEntries(
     ['realEstate', 'dcAdvisors', 'warehouse'].map((type) => {
@@ -260,7 +323,10 @@ app.get('/api/senders', (req, res) => {
       return [key, missing ? null : { name, address: user }]
     })
   )
-  res.json({ senders })
+  res.json({
+    senders,
+    accounts: selectableAccounts().map(({ key, name, user }) => ({ key, name, address: user })),
+  })
 })
 
 app.get('/', (req, res) => {
@@ -495,36 +561,43 @@ app.post('/api/generate-real-estate-email', async (req, res) => {
   }
 })
 
-// Automatic Warehouse follow-ups (every 10 days, 4 times) — see warehouseFollowUps.js.
-const warehouseFollowUps = createWarehouseFollowUps({
+// Automatic Warehouse and MPL follow-ups (every 10 days, 4 times) — see warehouseFollowUps.js.
+const followUpDeps = {
   pool,
   mailboxFor,
-  imapAuth: () => debtDeskLogin,
   runInMailboxQueue,
   countTodayByMailbox,
   mailboxCaps: MAILBOX_CAPS,
   logSend,
   greetingFor,
+}
+const autoFollowUps = {
+  warehouse: createWarehouseFollowUps({ ...followUpDeps, type: 'warehouse', label: 'Warehouse', table: 'warehouse_followups' }),
+  // MPL can be sent from any account, so its follow-ups remember which one was used.
+  mpl: createWarehouseFollowUps({ ...followUpDeps, type: 'mpl', label: 'MPL', table: 'mpl_followups', selectableAccounts }),
+}
+Object.entries(autoFollowUps).forEach(([type, followUps]) => {
+  app.use(`/api/${type}-followups`, followUps.router)
+  followUps.start()
 })
-app.use('/api/warehouse-followups', warehouseFollowUps.router)
-warehouseFollowUps.start()
 
 const MAX_FOLLOW_UP_LOOKUPS = 500
 
-// IMAP login for each mailbox's Sent folder lookup; DC searches the primary DC account (its alias sends land there too).
-const imapLoginFor = (mailbox) => {
-  if (mailbox === 'dc') {
-    return process.env.DC_EMAIL_USER && process.env.DC_EMAIL_PASS
-      ? { auth: { user: process.env.DC_EMAIL_USER, pass: process.env.DC_EMAIL_PASS } }
-      : { missing: 'DC_EMAIL_USER/DC_EMAIL_PASS' }
-  }
-  return process.env.EMAIL_USER && process.env.EMAIL_PASS
-    ? { auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS } }
-    : { missing: 'EMAIL_USER/EMAIL_PASS' }
+// Which account last emailed each address from the app, so its Sent folder is the one searched. DC follow-ups
+// only look at DC Advisors emails, the others at everything except DC Advisors, Warehouse and MPL.
+const lastSenderByEmail = async (emails, section) => {
+  const [rows] = await pool.query(
+    `SELECT to_email, from_email FROM email_send_log
+     WHERE status = 'sent' AND from_email IS NOT NULL AND to_email IN (?)
+       AND ${section === 'dc' ? 'email_type IN (?)' : '(email_type IS NULL OR email_type NOT IN (?))'}
+     ORDER BY created_at, id`,
+    [emails, section === 'dc' ? DC_TYPES : [...DC_TYPES, ...WAREHOUSE_TYPES, ...MPL_TYPES]]
+  )
+  return new Map(rows.map((row) => [row.to_email.toLowerCase(), row.from_email.toLowerCase()]))
 }
 
-// Finds the last email sent to each address in the mailbox's Sent folder, for threading follow-ups
-// (NBFC and Intelligence use the main mailbox, DC Advisors its own).
+// Finds the last email sent to each address, for threading follow-ups. Looks in the Sent folder of the account
+// that last emailed it from the app, or the section's default account when the app has no record.
 app.post('/api/followup/threads', async (req, res) => {
   const emails = [
     ...new Set(
@@ -537,13 +610,27 @@ app.post('/api/followup/threads', async (req, res) => {
   if (emails.length > MAX_FOLLOW_UP_LOOKUPS) {
     return res.status(400).json({ error: `Too many addresses — upload at most ${MAX_FOLLOW_UP_LOOKUPS} at a time.` })
   }
-  const login = imapLoginFor(req.body?.mailbox === 'dc' ? 'dc' : 'main')
-  if (login.missing) {
-    return res.status(500).json({ error: `${login.missing} are not configured on the server.` })
-  }
+  const section = req.body?.mailbox === 'dc' ? 'dc' : 'main'
 
   try {
-    res.json({ threads: await findLastSentTo(emails, login.auth) })
+    const lastSenders = await lastSenderByEmail(emails, section).catch((error) => {
+      console.warn('Could not look up earlier senders, using the default mailbox:', error.sqlMessage || error.message)
+      return new Map()
+    })
+    const accounts = selectableAccounts()
+    // Aliases share a login, so addresses are grouped by Gmail account.
+    const groups = new Map()
+    for (const email of emails) {
+      const account = accounts.find(({ user }) => user.toLowerCase() === lastSenders.get(email)) ?? ACCOUNTS[section]
+      if (account.missing) {
+        return res.status(500).json({ error: `${account.missing} are not configured on the server.` })
+      }
+      const group = groups.get(account.auth.user) ?? { auth: account.auth, emails: [] }
+      group.emails.push(email)
+      groups.set(account.auth.user, group)
+    }
+    const found = await Promise.all([...groups.values()].map((group) => findLastSentTo(group.emails, group.auth)))
+    res.json({ threads: Object.assign({}, ...found) })
   } catch (error) {
     console.error(error)
     res.status(500).json({ error: error.message || 'Failed to look up earlier emails.' })
@@ -569,7 +656,7 @@ app.post('/api/send-email', async (req, res) => {
   const to = String(req.body?.to ?? '').trim()
   const subject = String(req.body?.subject ?? '').trim()
   const text = String(req.body?.text ?? '').trim()
-  const meta = req.body?.meta ?? {}
+  const requestMeta = req.body?.meta ?? {}
   // Set for follow-ups so they land as a reply in the original Gmail thread.
   const inReplyTo = String(req.body?.inReplyTo ?? '').trim() || undefined
   const references = Array.isArray(req.body?.references) ? req.body.references.map(String).filter(Boolean) : undefined
@@ -578,28 +665,34 @@ app.post('/api/send-email', async (req, res) => {
     return res.status(400).json({ error: '"to" and "text" are required.' })
   }
 
-  const mailbox = mailboxFor(meta.type)
+  // `account` is the sending account the user picked (see /api/senders).
+  const mailbox = mailboxFor(requestMeta.type, req.body?.account)
+  if (!mailbox) return res.status(400).json({ error: 'Unknown sending account.' })
   if (mailbox.missing) {
     return res.status(500).json({ error: `${mailbox.missing} are not configured on the server.` })
   }
 
+  const meta = { ...requestMeta, fromEmail: mailbox.user }
+
   await runInMailboxQueue(mailbox.key, async () => {
-    // Checked right before sending (inside the queue), so the cap holds however fast the sends arrive.
-    const cap = MAILBOX_CAPS[mailbox.key]
-    let sentToday
-    try {
-      sentToday = (await countTodayByMailbox())[mailbox.key].sent
-    } catch (error) {
-      console.error(error)
-      return res.status(500).json({ error: `Could not check today's send count — ${error.sqlMessage || error.message}` })
-    }
-    if (sentToday >= cap) {
-      return res.status(429).json({
-        code: 'DAILY_CAP_REACHED',
-        error: `Daily limit reached: ${sentToday}/${cap} emails already sent today from ${mailbox.user}. Sending resumes after midnight (IST).`,
-        sent: sentToday,
-        cap,
-      })
+    // Only Warehouse is capped. Checked right before sending (inside the queue), so it holds however fast the sends arrive.
+    if (WAREHOUSE_TYPES.includes(meta.type)) {
+      const cap = MAILBOX_CAPS.warehouse
+      let sentToday
+      try {
+        sentToday = (await countTodayByMailbox()).warehouse.sent
+      } catch (error) {
+        console.error(error)
+        return res.status(500).json({ error: `Could not check today's send count — ${error.sqlMessage || error.message}` })
+      }
+      if (sentToday >= cap) {
+        return res.status(429).json({
+          code: 'DAILY_CAP_REACHED',
+          error: `Daily limit reached: ${sentToday}/${cap} emails already sent today from ${mailbox.user}. Sending resumes after midnight (IST).`,
+          sent: sentToday,
+          cap,
+        })
+      }
     }
 
     try {
@@ -613,13 +706,13 @@ app.post('/api/send-email', async (req, res) => {
       })
       // Awaited before the next queued send counts, so the count is always current.
       await logSend(to, subject, 'sent', null, meta)
-      // A first Warehouse email starts its automatic follow-up schedule.
-      if (meta.type === 'warehouse' && !inReplyTo) {
-        await warehouseFollowUps
-          .schedule({ to, subject, messageId: info.messageId, companyName: meta.companyName, directorName: meta.directorName })
-          .catch((error) => console.error('Failed to schedule warehouse follow-ups:', error.sqlMessage || error.message))
+      // A first Warehouse or MPL email starts its automatic follow-up schedule.
+      if (Object.hasOwn(autoFollowUps, meta.type) && !inReplyTo) {
+        await autoFollowUps[meta.type]
+          .schedule({ to, subject, messageId: info.messageId, companyName: meta.companyName, directorName: meta.directorName, fromEmail: meta.fromEmail })
+          .catch((error) => console.error(`Failed to schedule ${meta.type} follow-ups:`, error.sqlMessage || error.message))
       }
-      res.json({ success: true, messageId: info.messageId, sent: sentToday + 1, cap })
+      res.json({ success: true, messageId: info.messageId })
     } catch (error) {
       console.error(error)
       await logSend(to, subject, 'failed', error.message, meta)

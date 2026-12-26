@@ -22,6 +22,7 @@ const findInSent = async (client, email) => {
       subject: message.envelope.subject || '',
       messageId: message.envelope.messageId,
       references,
+      from: message.envelope.from?.[0]?.address || null,
       sentAt: message.envelope.date || null,
     }
   }
