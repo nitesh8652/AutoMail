@@ -119,6 +119,15 @@ const ACCOUNTS = {
     name: process.env.ADMIN_EMAIL_FROM_NAME || 'Express Rupya Capital Advisors',
     missing: adminAuth ? null : 'ADMIN_EMAIL_USER/ADMIN_EMAIL_PASS',
   },
+  // An alias of the ADMIN_EMAIL_USER account, so it uses the same login. Not the Warehouse mailbox (debtdesk@expressrupya.co.in).
+  adminDebtDesk: {
+    key: 'adminDebtDesk',
+    transporter: adminTransporter,
+    auth: adminAuth,
+    user: process.env.ADMIN_DEBTDESK_EMAIL_FROM,
+    name: process.env.ADMIN_DEBTDESK_EMAIL_FROM_NAME || 'Express Rupya Capital Advisors',
+    missing: adminAuth && process.env.ADMIN_DEBTDESK_EMAIL_FROM ? null : 'ADMIN_DEBTDESK_EMAIL_FROM (with ADMIN_EMAIL_USER/ADMIN_EMAIL_PASS)',
+  },
   warehouse: {
     key: 'warehouse',
     transporter: warehouseTransporter,
