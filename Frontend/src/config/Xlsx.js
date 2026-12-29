@@ -101,14 +101,61 @@ const matchNbfcHeaders = (headers) => {
   return map
 }
 
-// The person's name for [Name] in the Custom template: "Contact Name", "Director", "Full Name"... (not "Contact Number").
-// A plain "Name" column is the person only when the sheet also has a "Company Name" column.
-const PERSON_HEADER = /^(contact|director|person|first|full|client|customer)[-_\s]*(person[-_\s]*)?(name)?$/i
-const matchPersonHeaders = (headers) => {
-  const find = (pattern) => headers.find((header) => pattern.test(header.trim()))
-  const companyName = find(/^company\s*name$/i)
-  const contactName = find(PERSON_HEADER) ?? (companyName && find(/^name$/i))
-  return { contactName, ...(companyName && { companyName }) }
+// ---------- Columns of a Custom sheet: matched by the words in the header, however it is written ----------
+
+// "CompanyName", "company_name", " Company  Name " -> "company name"
+const headerWords = (header) =>
+  header.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()
+
+const EMAIL_WORD = /e ?mail|\bmail\b/
+// Most likely first: a "Bank Name" is the company only when nothing better is there.
+const COMPANY_WORDS = [/company|\bcompanies\b/, /organi[sz]ation|\bfirm|\bbusiness|\bentity|\benterprise/, /\bnbfc|\bborrower|\blender|\bbank\b/]
+const PERSON_WORD = /contact|director|person|promoter|owner|founder|proprietor|partner|manager|representative|\b(first|full|client|customer|spoc|poc|md|ceo|cfo)\b/
+const PLAIN_NAME = /^names?( \d+)?$/
+// Columns with "name" in them that are never the person's.
+const OTHER_NAME = /\b(last|middle|file|sheet|product|project|facility|branch|city|state|country|group|domain)\b|sur ?name|user ?name/
+// Details about a company or person rather than their name: "Company Address", "Contact Number".
+const DETAIL_WORD = /e ?mail|\bmail\b|phone|mobile|number|\bno\b|website|\burl\b|address|designation|linkedin/
+
+const matchCustomHeaders = (headers, rows) => {
+  const columns = headers.map((header) => ({ header, words: headerWords(header) }))
+  const countCells = (header, test) => rows.filter((row) => test(String(row[header] ?? ''))).length
+
+  // The email column is the one that actually holds the most addresses, so "Email Subject" or "Email Status" never wins.
+  const email = columns
+    .filter(({ words }) => EMAIL_WORD.test(words))
+    .map(({ header }) => ({ header, count: countCells(header, (cell) => splitLines(cell).some((line) => EMAIL_PATTERN.test(line))) }))
+    .sort((x, y) => y.count - x.count)[0]?.header
+
+  const nameColumns = columns.filter(({ words }) => !DETAIL_WORD.test(words))
+  const plainName = nameColumns.find(({ words }) => PLAIN_NAME.test(words))?.header
+  const companyColumns = nameColumns.filter(({ words }) => !PERSON_WORD.test(words))
+  let companyName
+  for (const word of COMPANY_WORDS) {
+    const matches = companyColumns.filter(({ words }) => word.test(words))
+    // "Company Name" / "Name of the Company", or just "Company"; not "Company Type".
+    companyName ??= (matches.find(({ words }) => /name/.test(words)) ?? matches.find(({ words }) => !words.includes(' ')))?.header
+  }
+
+  // A "Contact" column of phone numbers is not a name.
+  const people = nameColumns.filter(
+    ({ header, words }) =>
+      header !== companyName &&
+      !OTHER_NAME.test(words) &&
+      !COMPANY_WORDS.some((word) => word.test(words) && !PERSON_WORD.test(words)) &&
+      countCells(header, (cell) => /\p{L}/u.test(cell) && !cell.includes('@')) > 0
+  )
+  const contactName = (
+    people.find(({ words }) => PERSON_WORD.test(words) && /name/.test(words)) ??
+    people.find(({ words }) => PLAIN_NAME.test(words)) ??
+    people.find(({ words }) => PERSON_WORD.test(words)) ??
+    people.find(({ words }) => /name/.test(words))
+  )?.header
+
+  // "Name" next to "Director Name", with no company column, is the company.
+  if (!companyName && plainName && contactName && contactName !== plainName) companyName = plainName
+
+  return { email, companyName, contactName, subject: matchNbfcHeaders(headers).subject }
 }
 
 // NBFC and Housing Finance sheets share the same "Company Name" + "Email" layout.
@@ -129,7 +176,7 @@ const extractCompanyEmailsFromFile = (file, { validateEmail = true, sheetName: o
           if (rows.length === 0) return
 
           const headers = Object.keys(rows[0])
-          const headerMap = { ...matchNbfcHeaders(headers), ...(personNames && matchPersonHeaders(headers)) }
+          const headerMap = personNames ? matchCustomHeaders(headers, rows) : matchNbfcHeaders(headers)
           if (!headerMap.email) return
           foundEmailColumn = true
           if (!headerMap.companyName) return
@@ -158,7 +205,7 @@ const extractCompanyEmailsFromFile = (file, { validateEmail = true, sheetName: o
           return
         }
         if (!foundNameColumn) {
-          reject(new Error(`No "Name" column found${inSheet(onlySheet)}.`))
+          reject(new Error(`No "${personNames ? 'Company Name' : 'Name'}" column found${inSheet(onlySheet)}.`))
           return
         }
 
