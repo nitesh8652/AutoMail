@@ -1,6 +1,6 @@
 import { Fragment, useRef } from 'react'
 import { Bold, Building2, RotateCcw, UserRound } from 'lucide-react'
-import { CUSTOM_COMPANY_PLACEHOLDER, CUSTOM_NAME_PLACEHOLDER, DEFAULT_CUSTOM_SUBJECT } from '../config/Xlsx'
+import { CUSTOM_COMPANY_PLACEHOLDER, CUSTOM_NAME_PLACEHOLDER, DEFAULT_CUSTOM_SUBJECT, normalizeBold } from '../config/Xlsx'
 
 const BOLD_MARK = '**'
 
@@ -43,10 +43,10 @@ const insertAt = (value, start, end, text) => ({
   end: start + text.length,
 })
 
-// Preview: **...** shown bold, [Company Name] and [Name] highlighted, line breaks kept.
+// Preview: **...** and *...* shown bold, [Company Name] and [Name] highlighted, line breaks kept.
 const PLACEHOLDER_SPLIT = /(\[\s*(?:company\s*)?name\s*\])/i
 const renderPreviewLine = (line) =>
-  line.split(/(\*\*[^*\n]+\*\*)/g).map((part, index) => {
+  normalizeBold(line).split(/(\*\*[^*\n]+\*\*)/g).map((part, index) => {
     const isBold = /^\*\*[^*\n]+\*\*$/.test(part)
     const text = isBold ? part.slice(2, -2) : part
     const pieces = text.split(PLACEHOLDER_SPLIT).map((piece, i) =>
@@ -179,7 +179,7 @@ const CustomTemplateComposer = ({ subject, body, onSubjectChange, onBodyChange }
           placeholder={'Dear [Name],\n\nWrite your email here. Select text and press Bold (or Ctrl+B) to make it bold.\n\nBest regards,\n…'}
           className={`${fieldClass} resize-y py-3 leading-relaxed`}
         />
-        <p className="mt-1 text-[11px] text-[#7c8e9e]">Saved on this browser until you change it. The email is sent as written, with the names filled in.</p>
+        <p className="mt-1 text-[11px] text-[#7c8e9e]">Text pasted from WhatsApp keeps its *bold*. Saved on this browser until you change it. The email is sent as written, with the names filled in.</p>
       </div>
 
       {body.trim() && (

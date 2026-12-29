@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NavLink, useNavigate } from 'react-router'
-import { Activity, Check, ChevronDown, House, Menu, Send, Table2, X } from 'lucide-react'
+import { Activity, Check, ChevronDown, House, Menu, Send, Table2, UserPlus, X } from 'lucide-react'
 import { MODES, useMode } from '../config/mode'
+import CreateUserModal from './CreateUserModal'
 
 const navLinks = [
   { to: '/', label: 'Home', Icon: House },
@@ -93,6 +94,7 @@ const ModeOptions = ({ mode, onSelect }) => {
 const Navbar = () => {
   const [open, setOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [creatingUser, setCreatingUser] = useState(false)
   const [pendingMode, setPendingMode] = useState(null)
   const profileRef = useRef(null)
   const switchTimer = useRef(null)
@@ -146,6 +148,7 @@ const Navbar = () => {
     }`
 
   return (
+    <>
     <header className="sticky bottom-0 z-50 border-t border-transparent bg-white/80 backdrop-blur-md">
       <div className="mx-auto flex h-[74px] w-[calc(100%-2rem)] max-w-[1180px] items-center justify-between sm:h-[88px] sm:w-[calc(100%-3rem)]">
         <NavLink
@@ -172,6 +175,10 @@ const Navbar = () => {
                 {link.label}
               </NavLink>
             ))}
+            <button type="button" onClick={() => setCreatingUser(true)} className={linkStyles({ isActive: false })}>
+              <UserPlus className="w-[17px]" strokeWidth={1.8} aria-hidden="true" />
+              Create user
+            </button>
           </nav>
 
           <div className="relative" ref={profileRef}>
@@ -229,9 +236,15 @@ const Navbar = () => {
               {link.label}
             </NavLink>
           ))}
+          <button type="button" onClick={() => { setOpen(false); setCreatingUser(true) }} className={mobileLinkStyles({ isActive: false })}>
+            <UserPlus className="w-5" strokeWidth={1.8} aria-hidden="true" />
+            Create user
+          </button>
         </nav>
       )}
     </header>
+    {creatingUser && <CreateUserModal onClose={() => setCreatingUser(false)} />}
+    </>
   )
 }
 

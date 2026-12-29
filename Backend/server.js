@@ -6,6 +6,7 @@ const nodemailer = require('nodemailer');
 const intelRoutes = require('./routes/intel');
 const { findLastSentTo } = require('./followupThreads');
 const { createWarehouseFollowUps } = require('./warehouseFollowUps');
+const { createCustomSchedule } = require('./customSchedule');
 const { fetchWebsite } = require('./linkContent');
 const pool = require('./db');
 const { PORT } = require('./config');
@@ -172,7 +173,7 @@ const startOfTodayIST = () => {
   return new Date(now - (now % (24 * 60 * 60 * 1000)) - IST_OFFSET_MS)
 }
 
-const EMAIL_TYPES = ['realEstate', 'nbfc', 'nbfcFollowUp', 'intelligence', 'intelligenceFollowUp', 'housing', 'dcAdvisors', 'dcAdvisorsFollowUp', 'warehouse', 'warehouseFollowUp', 'mpl', 'mplFollowUp', 'custom']
+const EMAIL_TYPES = ['realEstate', 'nbfc', 'nbfcFollowUp', 'intelligence', 'intelligenceFollowUp', 'housing', 'dcAdvisors', 'dcAdvisorsFollowUp', 'warehouse', 'warehouseFollowUp', 'mpl', 'mplFollowUp', 'custom', 'customSchedule']
 
 // email_send_log gained columns for the Status history; add them once if this database predates them.
 const HISTORY_COLUMNS = {
@@ -593,14 +594,15 @@ Object.entries(autoFollowUps).forEach(([type, followUps]) => {
 const MAX_FOLLOW_UP_LOOKUPS = 500
 
 // Which account last emailed each address from the app, so its Sent folder is the one searched. DC follow-ups
-// only look at DC Advisors emails, the others at everything except DC Advisors, Warehouse and MPL.
+// only look at DC Advisors emails, the others at everything except DC Advisors, Warehouse, MPL and Custom Scheduling
+// (which can come from people's own mailboxes).
 const lastSenderByEmail = async (emails, section) => {
   const [rows] = await pool.query(
     `SELECT to_email, from_email FROM email_send_log
      WHERE status = 'sent' AND from_email IS NOT NULL AND to_email IN (?)
        AND ${section === 'dc' ? 'email_type IN (?)' : '(email_type IS NULL OR email_type NOT IN (?))'}
      ORDER BY created_at, id`,
-    [emails, section === 'dc' ? DC_TYPES : [...DC_TYPES, ...WAREHOUSE_TYPES, ...MPL_TYPES]]
+    [emails, section === 'dc' ? DC_TYPES : [...DC_TYPES, ...WAREHOUSE_TYPES, ...MPL_TYPES, 'customSchedule']]
   )
   return new Map(rows.map((row) => [row.to_email.toLowerCase(), row.from_email.toLowerCase()]))
 }
@@ -660,6 +662,11 @@ const withBold = (text) => {
     html: `<div style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5;">${html}</div>`,
   }
 }
+
+// Custom emails each user schedules for a chosen time — see customSchedule.js.
+const customSchedule = createCustomSchedule({ pool, logSend, withBold, selectableAccounts, runInMailboxQueue })
+app.use('/api/custom-schedule', customSchedule.router)
+customSchedule.start()
 
 app.post('/api/send-email', async (req, res) => {
   const to = String(req.body?.to ?? '').trim()

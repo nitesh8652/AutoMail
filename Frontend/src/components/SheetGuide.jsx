@@ -37,7 +37,8 @@ const Columns = ({ names }) =>
 
 // What the Excel must contain, and which address the emails are sent from (Warehouse only; the rest pick when sending).
 // `sheets`: [{ label?, required: [...], optional?: [...] }]
-const SheetGuide = ({ sheets = [], mailbox }) => {
+// `senderNote` replaces the sending address line.
+const SheetGuide = ({ sheets = [], mailbox, senderNote }) => {
   const sender = useSender(mailbox)
   const fixedSender = mailbox === 'warehouse'
 
@@ -63,7 +64,7 @@ const SheetGuide = ({ sheets = [], mailbox }) => {
         <Mail className="mt-px w-3.5 shrink-0 text-[#1070BA]" strokeWidth={2} aria-hidden="true" />
         <span>
           {!fixedSender ? (
-            'You choose the sending account when you click Send.'
+            senderNote ?? 'You choose the sending account when you click Send.'
           ) : (
             <>
               Sent from{' '}

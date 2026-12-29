@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { Check, CheckCircle2, ChevronDown, Copy, MailPlus, MessageCircle, RefreshCw, Reply, Send, SkipForward, TriangleAlert, UserRoundMinusIcon, XCircle } from 'lucide-react'
-import { fetchSenderAccounts, generateEmailForRecord, logIntelligenceEmail, sendEmail } from '../../config/api'
+import { CalendarClock, Check, CheckCircle2, ChevronDown, Copy, MailPlus, MessageCircle, RefreshCw, Reply, Send, SkipForward, TriangleAlert, UserRoundMinusIcon, XCircle } from 'lucide-react'
+import { fetchSenderAccounts, generateEmailForRecord, logIntelligenceEmail, scheduleBatch, sendEmail } from '../../config/api'
 import { safeSetItem } from '../../config/storage'
 import { mailboxForMode } from '../../config/mode'
 import Loader from '../Loader'
 import SenderPicker from '../SenderPicker'
+import ScheduleDialog from '../ScheduleDialog'
 
 const SEND_DELAY_MS = 3000
 const DELAY_TICK_MS = 100
@@ -152,7 +153,7 @@ const cleanEmailText = (text, keepBold = false) => {
 const looksLikeGreeting = (line) => /^(dear|hi|hello|greetings|respected|good\s+(morning|afternoon|evening))\b/i.test(line)
 
 // Modes whose templates mark bold with **...**; the server turns it into an HTML email.
-const BOLD_MODES = ['dcAdvisors', 'dcAdvisorsFollowUp', 'custom']
+const BOLD_MODES = ['dcAdvisors', 'dcAdvisorsFollowUp', 'custom', 'customSchedule']
 
 const parseGeneratedEmail = (text, keepBold = false) => {
   const trimmed = cleanEmailText(String(text ?? ''), keepBold)
@@ -359,6 +360,10 @@ const Automation = () => {
   const [cancelSummary, setCancelSummary] = useState({ sent: 0, total: 0 })
   // The "Send from" dialog: null when closed, otherwise { count, loading, accounts, selectedKey, error }.
   const [picker, setPicker] = useState(null)
+  // Custom Scheduling: the "when to send" dialog ({ count, saving, error }), then { count, sendAt } once saved.
+  const [scheduling, setScheduling] = useState(null)
+  const [scheduled, setScheduled] = useState(null)
+  const isScheduled = projects[0]?.mode === 'customSchedule'
   const cancelRef = useRef(false)
 
   // Uses one absolute-deadline setTimeout for the real delay so it still fires on
@@ -452,6 +457,10 @@ const Automation = () => {
   const handleSendClick = async () => {
     const targets = getTargets()
     if (targets.length === 0 || sending || picker || pendingChoices > 0) return
+    if (isScheduled) {
+      setScheduling({ count: targets.length, saving: false, error: null })
+      return
+    }
     if (targets.every(({ project }) => project.mode === 'warehouse')) {
       sendAll()
       return
@@ -472,6 +481,22 @@ const Automation = () => {
       setPicker((prev) => prev && { ...prev, loading: false, accounts, selectedKey })
     } catch (err) {
       setPicker((prev) => prev && { ...prev, loading: false, error: err.message || 'Failed to load the sending accounts.' })
+    }
+  }
+
+  // Hands the reviewed emails to the server, which sends them at `sendAt` from the chosen account.
+  const handleSchedule = async ({ sender, sendAt, asReply }) => {
+    setScheduling((prev) => ({ ...prev, saving: true, error: null }))
+    try {
+      const emails = getTargets().map(({ project }) => {
+        const { subject, body } = parseGeneratedEmail(project.generatedEmail, true)
+        return { to: project.email, subject, text: body, companyName: project.companyName, directorName: project.directorName }
+      })
+      const { scheduled: count } = await scheduleBatch({ sender, sendAt: sendAt.toISOString(), asReply, emails })
+      setScheduling(null)
+      setScheduled({ count, sendAt })
+    } catch (err) {
+      setScheduling((prev) => ({ ...prev, saving: false, error: err.message || 'Failed to schedule the emails.' }))
     }
   }
 
@@ -612,6 +637,26 @@ const Automation = () => {
           onConfirm={handlePickerConfirm}
         />
       )}
+      {scheduling && <ScheduleDialog {...scheduling} onCancel={() => setScheduling(null)} onConfirm={handleSchedule} />}
+      {scheduled && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="mx-4 flex w-full max-w-sm flex-col items-center gap-3 rounded-2xl bg-white p-8 text-center shadow-2xl">
+            <CalendarClock className="h-12 w-12 text-green-500" strokeWidth={1.8} />
+            <h2 className="text-lg font-extrabold text-slate-800">Emails scheduled</h2>
+            <p className="text-sm text-slate-500">
+              {scheduled.count} email{scheduled.count === 1 ? '' : 's'} will start sending on{' '}
+              {scheduled.sendAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}. You can close the browser.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="mt-2 rounded-xl bg-[#1070BA] px-8 py-2.5 text-sm font-bold text-white transition hover:-translate-y-px hover:bg-[#0c609f]"
+            >
+              View schedule
+            </button>
+          </div>
+        </div>
+      )}
       {sending && (
         <div className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-4 bg-white/85 backdrop-blur-sm">
           <Loader />
@@ -731,8 +776,8 @@ const Automation = () => {
           onClick={handleSendClick}
           className="flex h-[52px] items-center justify-center rounded-xl bg-[#1070BA] px-10 font-bold text-white shadow-[0_10px_22px_rgba(16,112,186,0.22)] transition hover:-translate-y-px hover:bg-[#0c609f] disabled:cursor-not-allowed disabled:bg-[#e9eff3] disabled:text-[#94a5b2] disabled:shadow-none disabled:hover:translate-y-0"
         >
-          {sending ? 'Sending…' : 'Send to all'}
-          <Send className="ml-2 h-5 w-5" />
+          {sending ? 'Sending…' : isScheduled ? 'Schedule all' : 'Send to all'}
+          {isScheduled ? <CalendarClock className="ml-2 h-5 w-5" /> : <Send className="ml-2 h-5 w-5" />}
         </button>
         {pendingChoices > 0 && (
           <p className="text-xs font-semibold text-amber-700">

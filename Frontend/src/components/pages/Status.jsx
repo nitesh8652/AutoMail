@@ -17,6 +17,7 @@ const TYPE_LABELS = {
   mpl: 'MPL',
   mplFollowUp: 'MPL follow-up',
   custom: 'Custom',
+  customSchedule: 'Custom Scheduling',
   other: 'Other',
 }
 
@@ -34,6 +35,7 @@ const TYPE_STYLES = {
   mpl: 'bg-lime-100 text-lime-700',
   mplFollowUp: 'bg-green-100 text-green-800',
   custom: 'bg-rose-100 text-rose-700',
+  customSchedule: 'bg-pink-100 text-pink-700',
   other: 'bg-slate-100 text-slate-600',
 }
 

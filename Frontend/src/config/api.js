@@ -10,6 +10,7 @@ import {
   buildWarehouseText,
 } from './Xlsx'
 import { API_BASE } from './env'
+import { clearScheduleSession, loadScheduleSession } from './scheduleSession'
 
 // Reads a JSON reply. An HTML reply ("Cannot POST ...") means the backend doesn't have this route,
 // almost always because it is still running an older version and needs a restart.
@@ -96,7 +97,7 @@ const generateTemplatedEmail = async (record) => {
   // DC Advisors: fixed template; subject from company_name, greeting "Dear Sir/Madam".
   if (record.mode === 'dcAdvisors') return buildDcAdvisorsText(record)
   // Custom: the subject and body the user typed, with [Company Name] and [Name] filled in per row.
-  if (record.mode === 'custom') return buildCustomText(record)
+  if (record.mode === 'custom' || record.mode === 'customSchedule') return buildCustomText(record)
   // Warehouse and MPL: same fixed template; subject from Company Name, greeting from Director Name.
   if (record.mode === 'warehouse' || record.mode === 'mpl') return buildWarehouseText(record)
   const output = await generateEmailContent(record.prompt)
@@ -207,6 +208,32 @@ export const fetchAutoFollowUps = (section) =>
 
 export const stopAutoFollowUp = (section, id) =>
   postJson(`/api/${section}-followups/${id}/stop`, {}, 'Failed to stop the follow-ups.')
+
+// ---------- Custom Scheduling (each person signs in as their own user) ----------
+
+// Needs the admin password. { name, email, password, gmailPassword?, adminPassword }
+export const createScheduleUser = (user) => postJson('/api/custom-schedule/users', user, 'Failed to create the user.')
+
+export const signInToSchedule = (credentials) => postJson('/api/custom-schedule/login', credentials, 'Failed to sign in.')
+
+const scheduleRequest = async (path, method = 'GET', body) => {
+  const response = await fetch(`${API_BASE}/api/custom-schedule${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loadScheduleSession()?.token ?? ''}` },
+    body: body && JSON.stringify(body),
+  })
+  const data = await readJson(response)
+  if (response.status === 401) clearScheduleSession()
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Custom Scheduling request failed.'), { code: data.code })
+  return data
+}
+
+// { user: { email, name, gmailConnected, gmailError }, senders: [{ key, name, address }], batches }
+export const fetchSchedule = () => scheduleRequest('')
+export const scheduleBatch = (batch) => scheduleRequest('/batches', 'POST', batch)
+export const cancelScheduledBatch = (id) => scheduleRequest(`/batches/${id}/cancel`, 'POST')
+export const signOutOfSchedule = () => scheduleRequest('/logout', 'POST')
+export const connectScheduleGmail = (gmailPassword) => scheduleRequest('/gmail', 'POST', { gmailPassword })
 
 // Shared across devices: counted by the server from every email it sends.
 export const fetchTodayEmailStats = () =>

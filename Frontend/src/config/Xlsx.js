@@ -254,20 +254,27 @@ const fillPlaceholders = (text, { companyName, contactName }) =>
     company ? companyName : toDcGreetingName(contactName) || 'Sir/Madam'
   )
 
+// WhatsApp-style *bold* (as in text pasted from WhatsApp) -> the **bold** used everywhere else. The stars must hug
+// the text and not touch a word outside, so "* bullet", "5 * 3" and "price*" stay as they are.
+// ***bold*** is what the Bold button makes of *bold*.
+export const normalizeBold = (text) =>
+  String(text ?? '').replace(/(?<![\p{L}\p{N}*])(\*|\*{3})(?=[^\s*])([^*\n]*[^\s*])\1(?![\p{L}\p{N}*])/gu, '**$2**')
+
 // Subject: the row's Subject cell when filled, otherwise the typed subject (default "Funding options for [Company Name]").
-// Body: as typed, with the placeholders filled in; **...** is sent as real bold (the server turns it into HTML).
+// Body: as typed, with the placeholders filled in; **...** or *...* is sent as real bold (the server turns it into HTML).
 export const buildCustomText = ({ companyName, contactName, sheetSubject, customSubject, customBody }) => {
-  const subject = (String(sheetSubject ?? '').trim() || fillPlaceholders(customSubject?.trim() || DEFAULT_CUSTOM_SUBJECT, { companyName, contactName }))
+  const subject = (String(sheetSubject ?? '').trim() || fillPlaceholders(normalizeBold(customSubject).trim() || DEFAULT_CUSTOM_SUBJECT, { companyName, contactName }))
     .replace(/\s+/g, ' ')
     .trim()
-  return `Subject: ${subject}\n\n${fillPlaceholders(customBody, { companyName, contactName }).trim()}`
+  return `Subject: ${subject}\n\n${fillPlaceholders(normalizeBold(customBody), { companyName, contactName }).trim()}`
 }
 
 // `template` ({ subject, body }) is what the user typed on the upload page; it is kept on every record
 // so "regenerate" on the review page rebuilds the same email.
-export const extractCustomFromFile = (file, { template = {}, ...options } = {}) =>
+// `mode` is 'customSchedule' for Custom Scheduling, which writes the same emails but sends them later.
+export const extractCustomFromFile = (file, { template = {}, mode = 'custom', ...options } = {}) =>
   extractCompanyEmailsFromFile(file, { ...options, personNames: true }, ({ email, companyName, contactName, subject }) => ({
-    mode: 'custom',
+    mode,
     email,
     companyName,
     contactName,

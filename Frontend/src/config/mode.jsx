@@ -1,10 +1,11 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState } from 'react'
-import { BrainCircuit, Building, Building2, Landmark, PenLine, Server, Truck, Warehouse } from 'lucide-react'
+import { BrainCircuit, Building, Building2, CalendarClock, Landmark, PenLine, Server, Truck, Warehouse } from 'lucide-react'
 import { safeSetItem } from './storage'
 
 // `sheets` lists the Excel columns each upload needs (shown on the upload card);
 // `mailbox` is the default sending account (see ACCOUNTS in Backend/server.js); all but Warehouse can pick another when sending.
+// `senderNote` replaces the sending address line on the upload card.
 export const MODES = [
   {
     key: 'realEstate',
@@ -60,6 +61,15 @@ export const MODES = [
     hint: 'Write your own subject & email, sent to every row',
     Icon: PenLine,
     mailbox: 'main',
+    sheets: [{ required: ['Company Name', 'Email'], optional: ['Name', 'Subject'] }],
+  },
+  {
+    key: 'customSchedule',
+    label: 'Custom Scheduling',
+    hint: 'Custom emails sent at the time you choose',
+    Icon: CalendarClock,
+    mailbox: 'main',
+    senderNote: 'You choose the sending account and the time when you click Schedule.',
     sheets: [{ required: ['Company Name', 'Email'], optional: ['Name', 'Subject'] }],
   },
   {

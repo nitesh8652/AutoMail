@@ -9,6 +9,9 @@ import NbfcFollowUp from '../NbfcFollowUp'
 import WarehouseFollowUps from '../WarehouseFollowUps'
 import SheetGuide from '../SheetGuide'
 import CustomTemplateComposer from '../CustomTemplateComposer'
+import ScheduleSignIn from '../ScheduleSignIn'
+import ScheduledEmails from '../ScheduledEmails'
+import { loadScheduleSession } from '../../config/scheduleSession'
 import { MiLoaderOverlay } from '../MiLoader'
 
 const INTELLIGENCE_FILES = [
@@ -57,6 +60,26 @@ const readSavedText = (key, fallback = '') => {
   }
 }
 
+// Custom and Custom Scheduling each keep their own subject and body; Custom Scheduling keeps one per signed-in user.
+const SCHEDULE_KEYS = { subject: 'customScheduleSubject', body: 'customScheduleBody' }
+const templateKeys = (mode, session) => {
+  if (mode !== 'customSchedule') return { subject: CUSTOM_SUBJECT_KEY, body: CUSTOM_BODY_KEY }
+  const user = session?.email?.trim().toLowerCase()
+  return user ? { subject: `${SCHEDULE_KEYS.subject}:${user}`, body: `${SCHEDULE_KEYS.body}:${user}` } : SCHEDULE_KEYS
+}
+const readSavedTemplate = (mode, session) => {
+  const keys = templateKeys(mode, session)
+  if (keys.body.startsWith(`${SCHEDULE_KEYS.body}:`)) {
+    // Text saved before each user had their own goes to the first user who signs in.
+    for (const field of ['subject', 'body']) {
+      const shared = readSavedText(SCHEDULE_KEYS[field], null)
+      if (shared === null) continue
+      if (readSavedText(keys[field], null) !== null || safeSetItem(keys[field], shared)) localStorage.removeItem(SCHEDULE_KEYS[field])
+    }
+  }
+  return { subject: readSavedText(keys.subject, DEFAULT_CUSTOM_SUBJECT), body: readSavedText(keys.body) }
+}
+
 const Hero = () => {
   const inputRef = useRef(null)
   const navigate = useNavigate()
@@ -73,19 +96,25 @@ const Hero = () => {
   const { mode } = useMode()
   const [intelFiles, setIntelFiles] = useState({ contacts: null, values: null })
   const isIntelligence = mode === 'intelligence'
-  const { label: modeLabel, Icon: ModeIcon, sheets: modeSheets, mailbox: modeMailbox } = MODES.find(({ key }) => key === mode)
-  const isCustom = mode === 'custom'
-  const [customSubject, setCustomSubject] = useState(() => readSavedText(CUSTOM_SUBJECT_KEY, DEFAULT_CUSTOM_SUBJECT))
-  const [customBody, setCustomBody] = useState(() => readSavedText(CUSTOM_BODY_KEY))
-  const customBodyMissing = isCustom && !customBody.trim()
-  const ready = isIntelligence ? Boolean(intelFiles.contacts && intelFiles.values) : Boolean(file) && !customBodyMissing
-  const changeCustomSubject = (value) => {
-    setCustomSubject(value)
-    safeSetItem(CUSTOM_SUBJECT_KEY, value)
+  const { label: modeLabel, Icon: ModeIcon, sheets: modeSheets, mailbox: modeMailbox, senderNote } = MODES.find(({ key }) => key === mode)
+  const isScheduled = mode === 'customSchedule'
+  const isCustom = mode === 'custom' || isScheduled
+  const [scheduleSession, setScheduleSession] = useState(loadScheduleSession)
+  const [templates, setTemplates] = useState(() => ({
+    custom: readSavedTemplate('custom'),
+    customSchedule: readSavedTemplate('customSchedule', scheduleSession),
+  }))
+  const handleSignedIn = (session) => {
+    setScheduleSession(session)
+    setTemplates((prev) => ({ ...prev, customSchedule: readSavedTemplate('customSchedule', session) }))
   }
-  const changeCustomBody = (value) => {
-    setCustomBody(value)
-    safeSetItem(CUSTOM_BODY_KEY, value)
+  const template = templates[mode]
+  const customBodyMissing = isCustom && !template.body.trim()
+  const needsSignIn = isScheduled && !scheduleSession
+  const ready = isIntelligence ? Boolean(intelFiles.contacts && intelFiles.values) : Boolean(file) && !customBodyMissing
+  const changeTemplate = (field, value) => {
+    setTemplates((prev) => ({ ...prev, [mode]: { ...prev[mode], [field]: value } }))
+    safeSetItem(templateKeys(mode, scheduleSession)[field], value)
   }
 
   const selectFile = (selectedFile) => {
@@ -124,9 +153,8 @@ const Hero = () => {
         navigate('/intelligence')
         return
       }
-      const extract = { realEstate: extractRealEstateFromFile, nbfc: extractNbfcFromFile, housing: extractHousingFromFile, dcAdvisors: extractDcAdvisorsFromFile, warehouse: extractWarehouseFromFile, mpl: extractMplFromFile, custom: extractCustomFromFile }[mode]
-      const template = isCustom ? { subject: customSubject, body: customBody } : undefined
-      const projects = await extract(file, { validateEmail, sheetName, template })
+      const extract = { realEstate: extractRealEstateFromFile, nbfc: extractNbfcFromFile, housing: extractHousingFromFile, dcAdvisors: extractDcAdvisorsFromFile, warehouse: extractWarehouseFromFile, mpl: extractMplFromFile, custom: extractCustomFromFile, customSchedule: extractCustomFromFile }[mode]
+      const projects = await extract(file, { validateEmail, sheetName, ...(isCustom && { template, mode }) })
       if (projects.length === 0) {
         throw new Error(`No rows with a company name and a valid email were found in ${sheetName ? `sheet "${sheetName}"` : 'the file'}.`)
       }
@@ -202,11 +230,15 @@ const Hero = () => {
               <ModeIcon className="w-3.5" strokeWidth={2} aria-hidden="true" />
               STEP 01 · {modeLabel}
             </span>
-            <h2 className="font-heading text-[22px] font-bold tracking-[-0.02em] text-[#102a43]">{isIntelligence ? 'Upload your files' : 'Upload your file'}</h2>
+            <h2 className="font-heading text-[22px] font-bold tracking-[-0.02em] text-[#102a43]">{needsSignIn ? 'Sign in to schedule' : isIntelligence ? 'Upload your files' : 'Upload your file'}</h2>
           </div>
           <span className="rounded-md bg-[#edf7fd] px-[9px] py-1.5 text-[10px] font-extrabold tracking-[0.08em] text-[#1070BA]">.XLSX / .CSV</span>
         </div>
 
+        {needsSignIn ? (
+          <ScheduleSignIn onSignedIn={handleSignedIn} />
+        ) : (
+        <>
         {isIntelligence ? (
           <div className="grid gap-3">
             {INTELLIGENCE_FILES.map(({ key, label, hint }) => (
@@ -252,14 +284,15 @@ const Hero = () => {
           )}
           </>
         )}
-        <SheetGuide sheets={modeSheets} mailbox={modeMailbox} />
+        <SheetGuide sheets={modeSheets} mailbox={modeMailbox} senderNote={senderNote} />
 
         {isCustom && (
           <CustomTemplateComposer
-            subject={customSubject}
-            body={customBody}
-            onSubjectChange={changeCustomSubject}
-            onBodyChange={changeCustomBody}
+            key={mode}
+            subject={template.subject}
+            body={template.body}
+            onSubjectChange={(value) => changeTemplate('subject', value)}
+            onBodyChange={(value) => changeTemplate('body', value)}
           />
         )}
 
@@ -289,6 +322,8 @@ const Hero = () => {
             Continue with already fetched
           </button>
         )}
+        </>
+        )}
       
         <p className="mt-[17px] flex items-center justify-center gap-[7px] text-[10px] text-[#8a9aa8]">
           <LockKeyhole className="w-[13px]" strokeWidth={1.7} aria-hidden="true" />
@@ -296,6 +331,7 @@ const Hero = () => {
         </p>
       </div>
     </section>
+    {isScheduled && scheduleSession && <ScheduledEmails onSignedOut={() => setScheduleSession(null)} />}
     {mode === 'nbfc' && <NbfcFollowUp />}
     {isIntelligence && <NbfcFollowUp variant="intelligence" />}
     {mode === 'dcAdvisors' && <NbfcFollowUp variant="dcAdvisors" />}
