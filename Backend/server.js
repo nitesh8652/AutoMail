@@ -112,6 +112,15 @@ const ACCOUNTS = {
     name: process.env.LOGISTICS_EMAIL_FROM_NAME || 'Logistics Advisory',
     missing: dcAuth && process.env.LOGISTICS_EMAIL_FROM ? null : 'LOGISTICS_EMAIL_FROM (with DC_EMAIL_USER/DC_EMAIL_PASS)',
   },
+  // Also an alias of the DC_EMAIL_USER account, same login as Land Advisory.
+  realEstate: {
+    key: 'realEstate',
+    transporter: dcTransporter,
+    auth: dcAuth,
+    user: process.env.REALESTATE_EMAIL_FROM,
+    name: process.env.REALESTATE_EMAIL_FROM_NAME || 'Real Estate',
+    missing: dcAuth && process.env.REALESTATE_EMAIL_FROM ? null : 'REALESTATE_EMAIL_FROM (with DC_EMAIL_USER/DC_EMAIL_PASS)',
+  },
   admin: {
     key: 'admin',
     transporter: adminTransporter,
@@ -571,6 +580,21 @@ app.post('/api/generate-real-estate-email', async (req, res) => {
   }
 })
 
+const escapeHtml = (value) =>
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+// Templates mark bold text with **...** (DC Advisors, MPL, Custom). Such emails go out as HTML with real bold,
+// plus a plain-text copy without the asterisks; everything else stays plain text as before.
+const BOLD = /\*\*([^*\n]+)\*\*/g
+const withBold = (text) => {
+  if (!text.match(BOLD)) return { text }
+  const html = escapeHtml(text).replace(BOLD, '<strong>$1</strong>').replace(/\n/g, '<br>')
+  return {
+    text: text.replace(BOLD, '$1'),
+    html: `<div style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5;">${html}</div>`,
+  }
+}
+
 // Automatic Warehouse and MPL follow-ups (every 10 days, 4 times) — see warehouseFollowUps.js.
 const followUpDeps = {
   pool,
@@ -580,11 +604,12 @@ const followUpDeps = {
   mailboxCaps: MAILBOX_CAPS,
   logSend,
   greetingFor,
+  withBold,
 }
 const autoFollowUps = {
   warehouse: createWarehouseFollowUps({ ...followUpDeps, type: 'warehouse', label: 'Warehouse', table: 'warehouse_followups' }),
   // MPL can be sent from any account, so its follow-ups remember which one was used.
-  mpl: createWarehouseFollowUps({ ...followUpDeps, type: 'mpl', label: 'MPL', table: 'mpl_followups', selectableAccounts }),
+  mpl: createWarehouseFollowUps({ ...followUpDeps, type: 'mpl', label: 'MPL', table: 'mpl_followups', selectableAccounts, bold: true }),
 }
 Object.entries(autoFollowUps).forEach(([type, followUps]) => {
   app.use(`/api/${type}-followups`, followUps.router)
@@ -647,21 +672,6 @@ app.post('/api/followup/threads', async (req, res) => {
     res.status(500).json({ error: error.message || 'Failed to look up earlier emails.' })
   }
 })
-
-const escapeHtml = (value) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
-// Templates mark bold text with **...** (DC Advisors). Such emails go out as HTML with real bold,
-// plus a plain-text copy without the asterisks; everything else stays plain text as before.
-const BOLD = /\*\*([^*\n]+)\*\*/g
-const withBold = (text) => {
-  if (!text.match(BOLD)) return { text }
-  const html = escapeHtml(text).replace(BOLD, '<strong>$1</strong>').replace(/\n/g, '<br>')
-  return {
-    text: text.replace(BOLD, '$1'),
-    html: `<div style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5;">${html}</div>`,
-  }
-}
 
 // Custom emails each user schedules for a chosen time — see customSchedule.js.
 const customSchedule = createCustomSchedule({ pool, logSend, withBold, selectableAccounts, runInMailboxQueue })

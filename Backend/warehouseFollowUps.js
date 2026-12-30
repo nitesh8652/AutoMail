@@ -22,18 +22,19 @@ const toReplySubject = (subject) => {
   return base ? `Re: ${base}` : 'Re: Strategic Warehousing & Rail-Linked Logistics Opportunity – Hyderabad, Telangana'
 }
 
+// **...** is sent as real bold for MPL and removed for Warehouse (see `bold` below).
 const buildFollowUpText = (greeting) =>
   `${greeting}\n\n` +
   `Greetings From Express Rupya Capital Advisors!\n\n` +
-  `This is a gentle follow-up regarding our integrated warehousing and logistics facility on the Hyderabad–Vijayawada Highway, Telangana, ` +
-  `offering covered warehousing, an operational railway siding, industrial space and Built-to-Suit solutions.\n\n` +
-  `Kindly share your feedback and let us know if your organisation has any current or upcoming warehousing, storage, logistics or industrial space requirements.\n\n` +
+  `This is a gentle **follow-up regarding our integrated warehousing and logistics facility on the Hyderabad–Vijayawada Highway, Telangana, ` +
+  `offering covered warehousing, an operational railway siding, industrial space and Built-to-Suit solutions.**\n\n` +
+  `Kindly share your feedback and let us know if your organisation has any **current or upcoming warehousing, storage, logistics or industrial space requirements.**\n\n` +
   `We would be happy to discuss suitable options at your convenience.\n\n` +
   `Best regards,\n` +
-  `Sushant Dalvi\n` +
+  `**Sushant Dalvi**\n` +
   `Express Rupya Capital Advisors\n` +
   `+91 84540 38196 | www.expressrupya.com\n` +
-  `Your partner for growth !`
+  `**Your partner for growth !**`
 
 const parseReferences = (value) => {
   try {
@@ -50,10 +51,11 @@ const sameSubject = (a, b) =>
 
 // One schedule per section ('warehouse' or 'mpl'), each with its own table.
 // deps: type, label, table, pool, mailboxFor, runInMailboxQueue, countTodayByMailbox, mailboxCaps, logSend, greetingFor,
+// withBold (turns **...** into an HTML email), bold (send that HTML; otherwise plain text only),
 // and selectableAccounts when the user picks the sending account: its address is then stored with each row, so the
 // follow-ups go out from the account that sent the first email.
 const createWarehouseFollowUps = (deps) => {
-  const { type, label, table, pool, mailboxFor, selectableAccounts, runInMailboxQueue, countTodayByMailbox, mailboxCaps, logSend, greetingFor } = deps
+  const { type, label, table, pool, mailboxFor, selectableAccounts, runInMailboxQueue, countTodayByMailbox, mailboxCaps, logSend, greetingFor, withBold, bold = false } = deps
   const storesSender = Boolean(selectableAccounts)
 
   // The account a row's follow-ups go out from; undefined when it is no longer configured on this server.
@@ -133,7 +135,7 @@ const createWarehouseFollowUps = (deps) => {
 
       const found = thread?.found && sameSubject(thread.subject, row.subject) ? thread : null
       const subject = toReplySubject(found?.subject || row.subject)
-      const text = buildFollowUpText(greetingFor(row.director_name))
+      const content = withBold(buildFollowUpText(greetingFor(row.director_name)))
       const replyTo = found?.messageId || row.last_message_id
       const references = found
         ? [...new Set([...(found.references || []), found.messageId])]
@@ -144,7 +146,7 @@ const createWarehouseFollowUps = (deps) => {
           from: { name: mailbox.name, address: mailbox.user },
           to: row.to_email,
           subject,
-          text,
+          ...(bold ? content : { text: content.text }),
           ...(replyTo && { inReplyTo: replyTo, references }),
         })
         await logSend(row.to_email, subject, 'sent', null, meta)

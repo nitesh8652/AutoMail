@@ -500,29 +500,30 @@ export const buildWarehouseSubject = (company) => {
   return name ? `${name} - ${WAREHOUSE_SUBJECT_SUFFIX}` : WAREHOUSE_SUBJECT_SUFFIX
 }
 
-// Subject uses the Company Name column; the greeting uses Director Name.
-export const buildWarehouseText = ({ company, contactName }) =>
+// Subject uses the Company Name column; the greeting uses Director Name. **...** is sent as real bold for MPL;
+// Warehouse emails are plain text, so the marks are removed there (see BOLD_MODES in Automation.jsx).
+export const buildWarehouseText = ({ company, contactName, mode }) =>
   `Subject: ${buildWarehouseSubject(company)}\n\n` +
   `Dear ${toDcGreetingName(contactName) || 'Sir/Madam'},\n\n` +
   `Greetings from Express Rupya Capital Advisors!\n\n` +
-  `We are pleased to announce the soft launch of an Integrated Warehousing, Logistics & Industrial Park on the Hyderabad–Vijayawada Highway, Telangana, offering:\n` +
-  `- Covered Warehousing & Dry Storage – For commodities, FMCG and industrial goods.\n` +
-  `- Cold Storage – For temperature-sensitive products.\n` +
-  `- Operational Railway Siding – Handling approximately 25,000 MT per month.\n` +
-  `- Proposed ICD & Customs Clearance – Subject to approvals and commissioning.\n` +
-  `- Weighbridge Facilities – For incoming and outgoing cargo.\n` +
-  `- Logistics Support – Handling, loading, unloading, transportation and distribution.\n` +
-  `- Industrial & Manufacturing Space – For factories and processing units.\n` +
-  `- Green Energy Infrastructure – Solar installations supporting sustainable operations.\n\n` +
-  `The park brings manufacturing, storage and distribution together, with potential onward rail movement to JNPT, subject to service availability.\n` +
-  `Rail connectivity also offers an alternative during road transport disruptions, potentially supporting raw-material receipts and finished-goods dispatch during truck strikes or bottlenecks.\n\n` +
-  `As part of the soft launch, we invite companies to explore warehousing, industrial land leasing, outright land purchase and Built-to-Suit options tailored to their requirements.\n\n` +
+  `We are pleased to announce the soft launch of an **Integrated Warehousing, Logistics & Industrial Park on the Hyderabad–Vijayawada Highway, Telangana, offering:**\n` +
+  `- **Covered Warehousing & Dry Storage –** For commodities, FMCG and industrial goods.\n` +
+  `- **Cold Storage –** For temperature-sensitive products.\n` +
+  `- **Operational Railway Siding –** Handling approximately 25,000 MT per month.\n` +
+  `- **Proposed ICD & Customs Clearance –** Subject to approvals and commissioning.\n` +
+  `- **Weighbridge Facilities –** For incoming and outgoing cargo.\n` +
+  `- **Logistics Support –** Handling, loading, unloading, transportation and distribution.\n` +
+  `- **Industrial & Manufacturing Space –** For factories and processing units.\n` +
+  `- **Green Energy Infrastructure –** Solar installations supporting sustainable operations.\n\n` +
+  `The park brings **manufacturing, storage and distribution together, with potential onward rail movement to JNPT**, subject to service availability.${mode === 'mpl' ? '\n\n' : '\n'}` +
+  `Rail connectivity also **offers an alternative during road transport disruptions, potentially supporting raw-material receipts and finished-goods dispatch during truck strikes or bottlenecks.**\n\n` +
+  `As part of the soft launch, we invite companies **to explore warehousing, industrial land leasing, outright land purchase and Built-to-Suit options** tailored to their requirements.\n\n` +
   `Would you be available for a brief discussion or site visit?\n\n` +
   `Best regards,\n` +
-  `Sushant Dalvi\n` +
+  `**Sushant Dalvi**\n` +
   `Express Rupya Capital Advisors\n` +
   `+91 84540 38196 | www.expressrupya.com\n` +
-  `Your partner for growth !`
+  `**Your partner for growth !**`
 
 // Sheet needs Company Name, Director Name and Email id columns (any position).
 export const extractWarehouseFromFile = (file, options) =>
